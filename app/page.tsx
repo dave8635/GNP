@@ -1,67 +1,159 @@
-import Image from "next/image";
+'use client';
+
+import * as React from 'react';
+import Link from 'next/link';
+import { motion } from 'framer-motion';
+import { Button } from '@/components/ui/Button';
 
 export default function Home() {
+  const [demoState, setDemoState] = React.useState(0);
+
+  React.useEffect(() => {
+    const interval = setInterval(() => {
+      setDemoState((prev) => (prev + 1) % 4);
+    }, 2000);
+    return () => clearInterval(interval);
+  }, []);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
+    <div className="min-h-screen bg-slate-950 text-slate-200 flex flex-col overflow-x-hidden">
+      {/* Ambient background */}
+      <div className="fixed inset-0 z-0 overflow-hidden pointer-events-none">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(16,185,129,0.05),transparent_50%)]" />
+        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-emerald-500/10 rounded-full blur-[128px]" />
+        <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-blue-500/10 rounded-full blur-[128px]" />
+      </div>
+
+      <main className="relative z-10 flex-1 flex flex-col items-center pt-24 px-6 max-w-5xl mx-auto w-full">
+        <motion.div 
+          initial={{ opacity: 0, y: 30 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.8, ease: "easeOut" }}
+          className="text-center"
+        >
+          <h1 className="text-7xl md:text-9xl font-black tracking-tighter bg-clip-text text-transparent bg-gradient-to-br from-emerald-400 to-emerald-700 drop-shadow-sm mb-2">
+            GNP
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <h2 className="text-2xl md:text-3xl font-bold tracking-widest text-slate-300 mb-6">
+            GUESS NUMBER POSITION
+          </h2>
+          
+          <p className="text-xl md:text-2xl font-medium text-emerald-400 mb-6 italic">
+            Think fast. Guess smarter.
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+
+          <p className="max-w-2xl text-slate-400 text-lg mx-auto mb-12 leading-relaxed">
+            Pick a secret number. Read the clues. Crack your opponent before they crack you.
+          </p>
+        </motion.div>
+
+        {/* Action Buttons */}
+        <motion.div 
+          initial={{ opacity: 0, scale: 0.9 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.5, delay: 0.3 }}
+          className="flex flex-col sm:flex-row flex-wrap justify-center gap-6 mb-24"
+        >
+          <Link href="/create">
+            <Button size="lg" className="w-full sm:w-64 text-xl">
+              CREATE GAME
+            </Button>
+          </Link>
+          <Link href="/join">
+            <Button size="lg" variant="outline" className="w-full sm:w-64 text-xl border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-400">
+              JOIN GAME
+            </Button>
+          </Link>
+          <Link href="/vs-ai">
+            <Button size="lg" variant="outline" className="w-full sm:w-64 text-xl border-blue-500/50 hover:bg-blue-500/10 hover:text-blue-400">
+              PLAY VS AI
+            </Button>
+          </Link>
+        </motion.div>
+
+        {/* Animated Example */}
+        <motion.div 
+          initial={{ opacity: 0, y: 40 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.8, delay: 0.6 }}
+          className="w-full max-w-md bg-slate-900/50 backdrop-blur-xl border border-slate-800 rounded-3xl p-8 shadow-2xl mb-24"
+        >
+          <div className="flex justify-between items-center mb-8">
+            <div className="flex flex-col items-center">
+              <span className="text-xs font-bold text-slate-500 mb-2 tracking-widest">SECRET</span>
+              <div className="flex gap-2">
+                {['1', '8', '6', '5'].map((d, i) => (
+                  <div key={i} className="w-10 h-12 bg-slate-950 border border-slate-800 rounded flex items-center justify-center text-xl font-bold text-slate-300">
+                    {d}
+                  </div>
+                ))}
+              </div>
+            </div>
+            
+            <div className="flex flex-col items-center">
+              <span className="text-xs font-bold text-slate-500 mb-2 tracking-widest">GUESS</span>
+              <div className="flex gap-2">
+                {['1', '9', '6', '8'].map((d, i) => (
+                  <motion.div 
+                    key={i}
+                    animate={{
+                      y: demoState > 0 ? 0 : 10,
+                      opacity: demoState > 0 ? 1 : 0.5
+                    }}
+                    className="w-10 h-12 bg-slate-800 border border-slate-700 rounded flex items-center justify-center text-xl font-bold text-white shadow-inner"
+                  >
+                    {d}
+                  </motion.div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-center gap-12">
+            <div className="flex flex-col items-center">
+              <span className="text-xs font-bold text-slate-500 mb-2 tracking-widest">NUMBER</span>
+              <motion.div 
+                animate={{
+                  scale: demoState >= 2 ? [1, 1.2, 1] : 1,
+                  color: demoState >= 2 ? '#60a5fa' : '#334155'
+                }}
+                className="text-4xl font-black text-slate-700 transition-colors"
+              >
+                {demoState >= 2 ? '3' : '-'}
+              </motion.div>
+            </div>
+            <div className="flex flex-col items-center">
+              <span className="text-xs font-bold text-slate-500 mb-2 tracking-widest">POSITION</span>
+              <motion.div 
+                animate={{
+                  scale: demoState >= 3 ? [1, 1.2, 1] : 1,
+                  color: demoState >= 3 ? '#34d399' : '#334155'
+                }}
+                className="text-4xl font-black text-slate-700 transition-colors"
+              >
+                {demoState >= 3 ? '2' : '-'}
+              </motion.div>
+            </div>
+          </div>
+        </motion.div>
+
+        {/* How to play */}
+        <div className="grid md:grid-cols-3 gap-8 w-full pb-24 text-center">
+          <motion.div whileHover={{ y: -5 }} className="bg-slate-900/40 p-8 rounded-2xl border border-slate-800/50">
+            <div className="text-5xl font-black text-slate-800 mb-4">01</div>
+            <h3 className="text-xl font-bold text-white mb-2">PICK</h3>
+            <p className="text-slate-400">Choose your secret 4-digit number. No duplicates allowed.</p>
+          </motion.div>
+          <motion.div whileHover={{ y: -5 }} className="bg-slate-900/40 p-8 rounded-2xl border border-slate-800/50">
+            <div className="text-5xl font-black text-slate-800 mb-4">02</div>
+            <h3 className="text-xl font-bold text-white mb-2">GUESS</h3>
+            <p className="text-slate-400">Take turns guessing and read the clues. Number means right digit, Position means exactly right.</p>
+          </motion.div>
+          <motion.div whileHover={{ y: -5 }} className="bg-slate-900/40 p-8 rounded-2xl border border-slate-800/50">
+            <div className="text-5xl font-black text-slate-800 mb-4">03</div>
+            <h3 className="text-xl font-bold text-emerald-400 mb-2">CRACK</h3>
+            <p className="text-slate-400">Be the first to get all 4 positions correct to win the game.</p>
+          </motion.div>
         </div>
       </main>
     </div>

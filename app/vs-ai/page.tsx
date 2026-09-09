@@ -1,0 +1,347 @@
+'use client';
+
+import * as React from 'react';
+import { Button } from '@/components/ui/Button';
+import { DigitInputGroup } from '@/components/game/DigitInputGroup';
+import { PlayerCard } from '@/components/game/PlayerCard';
+import { GuessHistory } from '@/components/game/GuessHistory';
+import { validateGuess, isValidSecret } from '@/lib/game/validation';
+import { generateSecret, calculateClues, generateGuess } from '@/lib/game/ai';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Check, Loader2, Play, Home, RotateCcw, Brain, Dices } from 'lucide-react';
+import Link from 'next/link';
+import { cn } from '@/components/ui/Button';
+
+type GameStatus = 'setup' | 'choosing_secret' | 'playing' | 'game_over';
+type Difficulty = 'easy' | 'hard';
+
+export default function VsAiPage() {
+  const [gameStatus, setGameStatus] = React.useState<GameStatus>('setup');
+  const [difficulty, setDifficulty] = React.useState<Difficulty>('hard');
+  
+  const [playerSecret, setPlayerSecret] = React.useState('');
+  const [aiSecret, setAiSecret] = React.useState('');
+  
+  // Aligning with the existing GuessRecord shape for GuessHistory
+  const [guesses, setGuesses] = React.useState<any[]>([]);
+  
+  const [isPlayerTurn, setIsPlayerTurn] = React.useState(true);
+  const [winnerId, setWinnerId] = React.useState<'player' | 'ai' | null>(null);
+  
+  const [secretInput, setSecretInput] = React.useState('');
+  const [guessInput, setGuessInput] = React.useState('');
+  
+  const [errorMsg, setErrorMsg] = React.useState('');
+
+  // Setup Phase: Choose Difficulty
+  const startChoosingSecret = (diff: Difficulty) => {
+    setDifficulty(diff);
+    setGameStatus('choosing_secret');
+  };
+
+  // Lock in Secret Phase
+  const handleLockSecret = () => {
+    if (!isValidSecret(secretInput)) {
+      setErrorMsg('Secret must be 4 unique digits.');
+      return;
+    }
+    setErrorMsg('');
+    setPlayerSecret(secretInput);
+    setAiSecret(generateSecret());
+    setGameStatus('playing');
+    setIsPlayerTurn(Math.random() > 0.5); // Randomly decide who goes first
+  };
+
+  // Handle AI turn
+  React.useEffect(() => {
+    if (gameStatus === 'playing' && !isPlayerTurn && !winnerId) {
+      
+      const timer = setTimeout(() => {
+        // AI makes a guess
+        const aiGuessesSoFar = guesses
+          .filter(g => !g.isMine)
+          .map(g => ({ guess: g.guess, numberScore: g.number_score, positionScore: g.position_score }))
+          .reverse(); // oldest first or whatever order, order doesn't strictly matter for the filter logic but chronological makes sense conceptually
+        
+        const aiGuessString = generateGuess(aiGuessesSoFar, difficulty);
+        const { numberScore, positionScore } = calculateClues(aiGuessString, playerSecret);
+        
+        const newGuess = {
+          id: Math.random().toString(36).substring(7),
+          player_id: 'ai',
+          guess: aiGuessString,
+          number_score: numberScore,
+          position_score: positionScore,
+          created_at: new Date().toISOString(),
+          isMine: false
+        };
+        
+        setGuesses(prev => [newGuess, ...prev]);
+        
+        if (positionScore === 4) {
+          setWinnerId('ai');
+          setGameStatus('game_over');
+        } else {
+          setIsPlayerTurn(true);
+        }
+      }, 1500); // 1.5s thinking delay
+      
+      return () => clearTimeout(timer);
+    }
+  }, [gameStatus, isPlayerTurn, winnerId, guesses, difficulty, playerSecret]);
+
+  // Handle Player guess
+  const handleGuess = () => {
+    const valResult = validateGuess(guessInput);
+    if (!valResult.isValid) {
+      setErrorMsg(valResult.error || 'Invalid guess.');
+      return;
+    }
+    if (guesses.some(g => g.guess === guessInput && g.isMine)) {
+      setErrorMsg('You already guessed this number.');
+      return;
+    }
+    
+    setErrorMsg('');
+    
+    const { numberScore, positionScore } = calculateClues(guessInput, aiSecret);
+    
+    const newGuess = {
+      id: Math.random().toString(36).substring(7),
+      player_id: 'player',
+      guess: guessInput,
+      number_score: numberScore,
+      position_score: positionScore,
+      created_at: new Date().toISOString(),
+      isMine: true
+    };
+    
+    setGuesses(prev => [newGuess, ...prev]);
+    setGuessInput('');
+    
+    if (positionScore === 4) {
+      setWinnerId('player');
+      setGameStatus('game_over');
+    } else {
+      setIsPlayerTurn(false);
+    }
+  };
+
+  const handleRematch = () => {
+    setGameStatus('setup');
+    setGuesses([]);
+    setSecretInput('');
+    setGuessInput('');
+    setWinnerId(null);
+    setPlayerSecret('');
+    setAiSecret('');
+  };
+
+  // View: Setup
+  if (gameStatus === 'setup') {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-center">
+        <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="bg-slate-900 border border-slate-800 p-12 rounded-3xl shadow-2xl w-full max-w-lg">
+          <h1 className="text-3xl font-black text-white mb-2">VS AI MODE</h1>
+          <p className="text-slate-400 mb-8">Choose your opponent&apos;s intelligence.</p>
+          
+          <div className="flex flex-col gap-4 w-full">
+            <Button onClick={() => startChoosingSecret('easy')} variant="outline" className="w-full h-24 text-xl border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-400 flex flex-col items-center justify-center gap-2">
+              <div className="flex items-center gap-2"><Dices className="w-6 h-6" /> RANDOM AI (EASY)</div>
+              <span className="text-xs font-normal text-slate-400">Guesses randomly without using clues.</span>
+            </Button>
+            
+            <Button onClick={() => startChoosingSecret('hard')} variant="outline" className="w-full h-24 text-xl border-red-500/50 hover:bg-red-500/10 hover:text-red-400 flex flex-col items-center justify-center gap-2">
+              <div className="flex items-center gap-2"><Brain className="w-6 h-6" /> SMART AI (HARD)</div>
+              <span className="text-xs font-normal text-slate-400">Plays perfectly. Eliminates impossible combinations.</span>
+            </Button>
+          </div>
+          
+          <div className="mt-8">
+             <Link href="/">
+               <Button variant="ghost" className="text-slate-400 hover:text-white">Cancel</Button>
+             </Link>
+          </div>
+        </motion.div>
+      </div>
+    );
+  }
+
+  // View: Choosing Secret
+  if (gameStatus === 'choosing_secret') {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6">
+        <motion.div initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="text-center w-full max-w-lg">
+          <h1 className="text-4xl font-black text-white mb-2">CHOOSE YOUR SECRET</h1>
+          <p className="text-slate-400 mb-12 italic">Keep it hidden. The {difficulty === 'hard' ? 'Smart' : 'Random'} AI is ready.</p>
+          
+          <div className="bg-slate-900 border border-slate-800 p-8 rounded-3xl flex flex-col items-center shadow-2xl">
+            <div className="mb-8 w-full">
+              <DigitInputGroup value={secretInput} onChange={setSecretInput} autoFocus />
+            </div>
+            <p className="text-sm font-medium text-slate-500 mb-8 tracking-widest uppercase">
+              4 digits • 0–9 • No duplicates
+            </p>
+            
+            {errorMsg && (
+              <div className="w-full text-red-400 text-sm font-medium bg-red-950/30 border border-red-900/50 rounded-lg p-3 mb-6">
+                {errorMsg}
+              </div>
+            )}
+
+            <Button 
+              onClick={handleLockSecret} 
+              className="w-full text-xl" 
+              disabled={secretInput.replace(/\s/g, '').length !== 4}
+            >
+              START GAME
+            </Button>
+          </div>
+        </motion.div>
+      </div>
+    );
+  }
+
+  // View: Playing & Game Over Layout
+  const aiName = difficulty === 'hard' ? 'Smart AI' : 'Random AI';
+  
+  return (
+    <div className="min-h-screen bg-slate-950 flex flex-col p-4 md:p-8">
+      {/* Header / Game Board */}
+      <div className="w-full max-w-5xl mx-auto mb-8">
+        <div className="grid grid-cols-2 gap-4 md:gap-12 items-center">
+          <PlayerCard 
+            name="You" 
+            isOnline={true} 
+            status={gameStatus === 'game_over' ? (winnerId === 'player' ? 'winner' : 'loser') : (isPlayerTurn ? 'playing' : 'waiting')} 
+            isTurn={isPlayerTurn && gameStatus === 'playing'} 
+          />
+          <PlayerCard 
+            name={aiName} 
+            isOnline={true} 
+            status={gameStatus === 'game_over' ? (winnerId === 'ai' ? 'winner' : 'loser') : (!isPlayerTurn ? 'thinking' : 'waiting')} 
+            isTurn={!isPlayerTurn && gameStatus === 'playing'} 
+          />
+        </div>
+      </div>
+
+      <div className="w-full max-w-5xl mx-auto flex flex-col lg:flex-row gap-8 flex-1">
+        
+        {/* Left Column: Guess Input / Victory Screen */}
+        <div className="flex-1 flex flex-col">
+          <AnimatePresence mode="wait">
+            {gameStatus === 'playing' && (
+              <motion.div 
+                key="playing"
+                initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}
+                className="bg-slate-900 border border-slate-800 p-8 rounded-3xl shadow-2xl flex-1 flex flex-col justify-center items-center text-center relative overflow-hidden"
+              >
+                {!isPlayerTurn && (
+                   <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm z-10 flex flex-col items-center justify-center">
+                     <Loader2 className="w-12 h-12 text-slate-500 animate-spin mb-4" />
+                     <h2 className="text-2xl font-black text-white mb-2">AI&apos;S TURN</h2>
+                     <p className="text-slate-400">Computing probabilities...</p>
+                   </div>
+                )}
+                
+                <h1 className="text-3xl font-black text-white mb-2 tracking-wide uppercase">Crack the code</h1>
+                <p className="text-slate-400 mb-12 italic">Enter your best guess.</p>
+                
+                <div className="mb-8 w-full flex justify-center">
+                  <DigitInputGroup value={guessInput} onChange={(v) => { setGuessInput(v); setErrorMsg(''); }} disabled={!isPlayerTurn} autoFocus={isPlayerTurn} />
+                </div>
+                
+                {errorMsg && (
+                  <div className="w-full max-w-sm text-red-400 text-sm font-medium bg-red-950/30 border border-red-900/50 rounded-lg p-3 mb-6">
+                    {errorMsg}
+                  </div>
+                )}
+
+                <Button 
+                  onClick={handleGuess} 
+                  className="w-full max-w-sm text-xl" 
+                  disabled={!isPlayerTurn || guessInput.replace(/\s/g, '').length !== 4}
+                >
+                  GUESS
+                </Button>
+              </motion.div>
+            )}
+
+            {gameStatus === 'game_over' && (
+              <motion.div 
+                key="game_over"
+                initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
+                className={cn(
+                  "border p-8 rounded-3xl shadow-2xl flex-1 flex flex-col items-center text-center",
+                  winnerId === 'player' ? "bg-emerald-950/30 border-emerald-500/50" : "bg-red-950/30 border-red-500/50"
+                )}
+              >
+                <div className="mb-6">
+                  {winnerId === 'player' ? (
+                    <span className="inline-block p-4 bg-emerald-500/20 rounded-full mb-4">
+                      <Play className="w-12 h-12 text-emerald-400" />
+                    </span>
+                  ) : (
+                    <span className="inline-block p-4 bg-red-500/20 rounded-full mb-4">
+                      <RotateCcw className="w-12 h-12 text-red-400" />
+                    </span>
+                  )}
+                  <h1 className="text-5xl font-black text-white mb-2">
+                    {winnerId === 'player' ? 'CODE CRACKED 🎉' : 'GAME OVER'}
+                  </h1>
+                  <p className="text-xl font-bold text-slate-300">
+                    {winnerId === 'player' ? 'YOU BEAT THE AI!' : `THE ${aiName.toUpperCase()} WINS`}
+                  </p>
+                </div>
+
+                <div className="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl p-6 mb-8">
+                  <h3 className="text-sm font-bold text-slate-500 tracking-widest uppercase mb-4">FINAL NUMBERS</h3>
+                  
+                  <div className="flex justify-between items-center mb-4 pb-4 border-b border-slate-800">
+                    <span className="font-bold text-slate-300">You</span>
+                    <span className="text-2xl font-mono font-bold text-emerald-400">
+                      {playerSecret}
+                    </span>
+                  </div>
+                  
+                  <div className="flex justify-between items-center">
+                    <span className="font-bold text-slate-300">{aiName}</span>
+                    <span className="text-2xl font-mono font-bold text-blue-400">
+                      {aiSecret}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-4 w-full max-w-sm">
+                  <Button onClick={handleRematch} className="flex-1 text-lg gap-2">
+                    <RotateCcw className="w-5 h-5" /> PLAY AGAIN
+                  </Button>
+                  <Link href="/" className="flex-1">
+                    <Button variant="secondary" className="w-full text-lg gap-2">
+                      <Home className="w-5 h-5" /> HOME
+                    </Button>
+                  </Link>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Right Column: History */}
+        <div className="w-full lg:w-[400px] flex flex-col">
+          <div className="bg-slate-900 border border-slate-800 p-6 rounded-3xl shadow-2xl flex-1 flex flex-col h-[600px]">
+            <h2 className="text-xl font-black text-white mb-6 uppercase tracking-wider">Match History</h2>
+            <div className="flex-1 overflow-hidden">
+              <GuessHistory 
+                guesses={guesses} 
+                myPlayerName="You" 
+                opponentName={aiName} 
+              />
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  );
+}

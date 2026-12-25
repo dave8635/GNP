@@ -206,9 +206,9 @@ export default function VsAiPage() {
   const aiName = difficulty === 'hard' ? 'Smart AI' : 'Random AI';
   
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col p-4 md:p-8">
+    <div className="min-h-dvh bg-slate-950 flex flex-col p-4 md:p-8">
       {/* Header / Game Board */}
-      <div className="w-full max-w-5xl mx-auto mb-8">
+      <div className="w-full max-w-5xl mx-auto mb-4 md:mb-8">
         <div className="grid grid-cols-2 gap-4 md:gap-12 items-center">
           <PlayerCard 
             name="You" 
@@ -225,16 +225,17 @@ export default function VsAiPage() {
         </div>
       </div>
 
-      <div className="w-full max-w-5xl mx-auto flex flex-col lg:flex-row gap-8 flex-1">
+      <div className="w-full max-w-5xl mx-auto flex flex-col lg:flex-row gap-4 lg:gap-8 flex-1">
         
         {/* Left Column: Guess Input / Victory Screen */}
         <div className="flex-1 flex flex-col">
           <AnimatePresence mode="wait">
             {gameStatus === 'playing' && (
-              <motion.div 
+              <motion.div
                 key="playing"
+                id="guess-panel"
                 initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}
-                className="bg-slate-900 border border-slate-800 p-8 rounded-3xl shadow-2xl flex-1 flex flex-col justify-center items-center text-center relative overflow-hidden"
+                className="bg-slate-900 border border-slate-800 p-5 md:p-8 rounded-3xl shadow-2xl flex-1 flex flex-col justify-center items-center text-center relative overflow-hidden scroll-mt-4"
               >
                 {!isPlayerTurn && (
                    <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm z-10 flex flex-col items-center justify-center">
@@ -244,10 +245,10 @@ export default function VsAiPage() {
                    </div>
                 )}
                 
-                <h1 className="text-3xl font-black text-white mb-2 tracking-wide uppercase">Crack the code</h1>
-                <p className="text-slate-400 mb-12 italic">Enter your best guess.</p>
-                
-                <div className="mb-8 w-full flex justify-center">
+                <h1 className="text-2xl md:text-3xl font-black text-white mb-2 tracking-wide uppercase">Crack the code</h1>
+                <p className="text-slate-400 mb-6 md:mb-12 italic">Enter your best guess.</p>
+
+                <div className="mb-6 md:mb-8 w-full flex justify-center">
                   <DigitInputGroup value={guessInput} onChange={(v) => { setGuessInput(v); setErrorMsg(''); }} disabled={!isPlayerTurn} autoFocus={isPlayerTurn} />
                 </div>
                 
@@ -264,12 +265,22 @@ export default function VsAiPage() {
                 >
                   GUESS
                 </Button>
+
+                {/* On mobile the history stacks below this panel, so give
+                    players a visible way to jump straight to it. */}
+                <a
+                  href="#match-history"
+                  className="mt-4 text-sm font-bold text-emerald-400 underline underline-offset-4 lg:hidden"
+                >
+                  View match history{guesses.length > 0 ? ` (${guesses.length})` : ''} ↓
+                </a>
               </motion.div>
             )}
 
             {gameStatus === 'game_over' && (
-              <motion.div 
+              <motion.div
                 key="game_over"
+                id="guess-panel"
                 initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
                 className={cn(
                   "border p-8 rounded-3xl shadow-2xl flex-1 flex flex-col items-center text-center",
@@ -328,10 +339,18 @@ export default function VsAiPage() {
         </div>
 
         {/* Right Column: History */}
-        <div className="w-full lg:w-[400px] flex flex-col">
-          <div className="bg-slate-900 border border-slate-800 p-6 rounded-3xl shadow-2xl flex-1 flex flex-col h-[600px]">
-            <h2 className="text-xl font-black text-white mb-6 uppercase tracking-wider">Match History</h2>
-            <div className="flex-1 overflow-hidden">
+        <div className="w-full lg:w-[400px] flex flex-col shrink-0">
+          {/* flex-none on mobile: flex-1 (basis 0) lets iOS WebKit collapse
+              this fixed-height panel to just its heading, hiding the list.
+              A definite height also lets the page scroll to reveal it. */}
+          <div id="match-history" className="bg-slate-900 border border-slate-800 p-5 md:p-6 rounded-3xl shadow-2xl flex-none lg:flex-1 flex flex-col h-[520px] lg:h-[600px] scroll-mt-4">
+            <div className="flex items-center justify-between gap-4 mb-4 md:mb-6">
+              <h2 className="text-xl font-black text-white uppercase tracking-wider">Match History</h2>
+              <a href="#guess-panel" className="text-sm font-bold text-emerald-400 underline underline-offset-4 lg:hidden">
+                Back to guess ↑
+              </a>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden">
               <GuessHistory 
                 guesses={guesses} 
                 myPlayerName="You" 

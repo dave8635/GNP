@@ -33,11 +33,11 @@ export function GuessHistory({ guesses, myPlayerName, opponentName }: GuessHisto
   }
 
   const renderGuessList = (list: GuessRecord[], title: string, isMine: boolean) => (
-    <div className="flex-1 flex flex-col min-w-0">
+    <div className="flex-1 flex flex-col min-w-0 min-h-0">
       <div className="text-xs font-bold text-slate-400 uppercase tracking-wider text-center sticky top-0 bg-slate-900 pb-3 pt-1 z-10 border-b border-slate-800 mb-4">
         {title}
       </div>
-      <div className="flex flex-col gap-3 overflow-y-auto pr-2 scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-transparent pb-4">
+      <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] pr-2 scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-transparent pb-4">
         <AnimatePresence initial={false}>
           {list.map((guess, index) => (
             <motion.div
@@ -92,7 +92,7 @@ export function GuessHistory({ guesses, myPlayerName, opponentName }: GuessHisto
   );
 
   return (
-    <div className="flex gap-4 h-full overflow-hidden">
+    <div className="flex gap-4 h-full min-h-0 overflow-hidden">
       {renderGuessList(myGuesses, myPlayerName, true)}
       <div className="w-px bg-slate-800 shrink-0" />
       {renderGuessList(theirGuesses, opponentName, false)}

@@ -69,6 +69,11 @@ export default function Home() {
               PLAY VS AI
             </Button>
           </Link>
+          <Link href="/pass-and-play">
+            <Button size="lg" variant="outline" className="w-full sm:w-64 text-xl border-amber-500/50 hover:bg-amber-500/10 hover:text-amber-400">
+              PASS &amp; PLAY
+            </Button>
+          </Link>
         </motion.div>
 
         {/* Animated Example */}

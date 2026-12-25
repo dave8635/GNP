@@ -76,14 +76,14 @@ export default function Home() {
           initial={{ opacity: 0, y: 40 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8, delay: 0.6 }}
-          className="w-full max-w-md bg-slate-900/50 backdrop-blur-xl border border-slate-800 rounded-3xl p-8 shadow-2xl mb-24"
+          className="w-full max-w-md bg-slate-900/50 backdrop-blur-xl border border-slate-800 rounded-3xl p-5 sm:p-8 shadow-2xl mb-24 overflow-hidden"
         >
-          <div className="flex justify-between items-center mb-8">
+          <div className="flex flex-col min-[420px]:flex-row justify-between items-center gap-6 min-[420px]:gap-2 mb-8">
             <div className="flex flex-col items-center">
               <span className="text-xs font-bold text-slate-500 mb-2 tracking-widest">SECRET</span>
-              <div className="flex gap-2">
+              <div className="flex gap-1.5 sm:gap-2">
                 {['1', '8', '6', '5'].map((d, i) => (
-                  <div key={i} className="w-10 h-12 bg-slate-950 border border-slate-800 rounded flex items-center justify-center text-xl font-bold text-slate-300">
+                  <div key={i} className="w-8 h-11 sm:w-10 sm:h-12 shrink-0 bg-slate-950 border border-slate-800 rounded flex items-center justify-center text-xl font-bold text-slate-300">
                     {d}
                   </div>
                 ))}
@@ -92,7 +92,7 @@ export default function Home() {
             
             <div className="flex flex-col items-center">
               <span className="text-xs font-bold text-slate-500 mb-2 tracking-widest">GUESS</span>
-              <div className="flex gap-2">
+              <div className="flex gap-1.5 sm:gap-2">
                 {['1', '9', '6', '8'].map((d, i) => (
                   <motion.div 
                     key={i}
@@ -100,7 +100,7 @@ export default function Home() {
                       y: demoState > 0 ? 0 : 10,
                       opacity: demoState > 0 ? 1 : 0.5
                     }}
-                    className="w-10 h-12 bg-slate-800 border border-slate-700 rounded flex items-center justify-center text-xl font-bold text-white shadow-inner"
+                    className="w-8 h-11 sm:w-10 sm:h-12 shrink-0 bg-slate-800 border border-slate-700 rounded flex items-center justify-center text-xl font-bold text-white shadow-inner"
                   >
                     {d}
                   </motion.div>
@@ -109,7 +109,7 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="flex justify-center gap-12">
+          <div className="flex justify-center gap-8 sm:gap-12">
             <div className="flex flex-col items-center">
               <span className="text-xs font-bold text-slate-500 mb-2 tracking-widest">NUMBER</span>
               <motion.div 

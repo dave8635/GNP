@@ -315,6 +315,14 @@ export default function GameRoom() {
 
   // View: Playing & Game Over Layout
   const isMyTurn = currentTurnId === myPlayerId;
+  const myGuessCount = guesses.filter(g => g.player_id === myPlayerId).length;
+  const opponentGuessCount = guesses.filter(g => g.player_id !== myPlayerId).length;
+  const iCracked = guesses.some(g => g.player_id === myPlayerId && g.position_score === 4);
+  const opponentCracked = guesses.some(g => g.player_id !== myPlayerId && g.position_score === 4);
+  // Equal-guesses rule: one player cracked it first with more guesses, so
+  // the other gets one final guess to draw (see lib/game/outcome.ts).
+  const isFinalGuess = roomStatus === 'playing' && iCracked !== opponentCracked;
+  const isDraw = roomStatus === 'game_over' && !winnerId && iCracked && opponentCracked;
   
   return (
     <div className="min-h-dvh bg-slate-950 flex flex-col p-4 md:p-8">
@@ -324,13 +332,13 @@ export default function GameRoom() {
           <PlayerCard 
             name={myPlayer?.name || ''} 
             isOnline={true} 
-            status={roomStatus === 'game_over' ? (winnerId === myPlayerId ? 'winner' : 'loser') : (isMyTurn ? 'playing' : 'waiting')} 
+            status={roomStatus === 'game_over' ? (isDraw ? 'draw' : winnerId === myPlayerId ? 'winner' : 'loser') : (isMyTurn ? 'playing' : 'waiting')} 
             isTurn={isMyTurn && roomStatus === 'playing'} 
           />
           <PlayerCard 
             name={opponent?.name || ''} 
             isOnline={true} 
-            status={roomStatus === 'game_over' ? (winnerId === opponent?.id ? 'winner' : 'loser') : (!isMyTurn ? 'thinking' : 'waiting')} 
+            status={roomStatus === 'game_over' ? (isDraw ? 'draw' : winnerId === opponent?.id ? 'winner' : 'loser') : (!isMyTurn ? 'thinking' : 'waiting')} 
             isTurn={!isMyTurn && roomStatus === 'playing'} 
           />
         </div>
@@ -351,11 +359,16 @@ export default function GameRoom() {
                 {!isMyTurn && (
                    <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm z-10 flex flex-col items-center justify-center">
                      <Loader2 className="w-12 h-12 text-slate-500 animate-spin mb-4" />
-                     <h2 className="text-2xl font-black text-white mb-2">OPPONENT'S TURN</h2>
-                     <p className="text-slate-400">They're calculating...</p>
+                     <h2 className="text-2xl font-black text-white mb-2">{isFinalGuess ? 'YOU CRACKED IT! 🎉' : "OPPONENT'S TURN"}</h2>
+                     <p className="text-slate-400">{isFinalGuess ? `${opponent?.name || 'Your opponent'} gets one final guess to draw.` : "They're calculating..."}</p>
                    </div>
                 )}
                 
+                {isFinalGuess && (
+                  <div className="w-full max-w-sm text-amber-300 text-sm font-bold bg-amber-950/40 border border-amber-500/50 rounded-lg p-3 mb-6">
+                    FINAL GUESS — {opponent?.name || 'your opponent'} cracked your code. Crack theirs now to draw!
+                  </div>
+                )}
                 <h1 className="text-2xl md:text-3xl font-black text-white mb-2 tracking-wide uppercase">Crack the code</h1>
                 <p className="text-slate-400 mb-6 md:mb-12 italic">Enter your best guess.</p>
 
@@ -396,7 +409,7 @@ export default function GameRoom() {
                 initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
                 className={cn(
                   "border p-8 rounded-3xl shadow-2xl flex-1 flex flex-col items-center text-center",
-                  winnerId === myPlayerId ? "bg-emerald-950/30 border-emerald-500/50" : "bg-red-950/30 border-red-500/50"
+                  isDraw ? "bg-amber-950/30 border-amber-500/50" : winnerId === myPlayerId ? "bg-emerald-950/30 border-emerald-500/50" : "bg-red-950/30 border-red-500/50"
                 )}
               >
                 <div className="mb-6">
@@ -410,10 +423,12 @@ export default function GameRoom() {
                     </span>
                   )}
                   <h1 className="text-5xl font-black text-white mb-2">
-                    {winnerId === myPlayerId ? 'CODE CRACKED 🎉' : 'GAME OVER'}
+                    {isDraw ? 'DRAW 🤝' : winnerId === myPlayerId ? 'CODE CRACKED 🎉' : 'GAME OVER'}
                   </h1>
                   <p className="text-xl font-bold text-slate-300">
-                    {winnerId === myPlayerId ? 'YOU WIN!' : `${opponent?.name || 'OPPONENT'} WINS`}
+                    {isDraw
+                      ? `BOTH CRACKED IT IN ${myGuessCount} GUESSES`
+                      : winnerId === myPlayerId ? 'YOU WIN!' : `${opponent?.name || 'OPPONENT'} WINS`}
                   </p>
                 </div>
 
@@ -421,14 +436,20 @@ export default function GameRoom() {
                   <h3 className="text-sm font-bold text-slate-500 tracking-widest uppercase mb-4">FINAL NUMBERS</h3>
                   
                   <div className="flex justify-between items-center mb-4 pb-4 border-b border-slate-800">
-                    <span className="font-bold text-slate-300">You ({myPlayer?.name})</span>
+                    <span className="font-bold text-slate-300">
+                      You ({myPlayer?.name})
+                      <span className="block text-xs font-medium text-slate-500">{myGuessCount} {myGuessCount === 1 ? 'guess' : 'guesses'}</span>
+                    </span>
                     <span className="text-2xl font-mono font-bold text-emerald-400">
                       {secrets.find(s => s.player_id === myPlayerId)?.secret_number || '****'}
                     </span>
                   </div>
                   
                   <div className="flex justify-between items-center">
-                    <span className="font-bold text-slate-300">{opponent?.name}</span>
+                    <span className="font-bold text-slate-300">
+                      {opponent?.name}
+                      <span className="block text-xs font-medium text-slate-500">{opponentGuessCount} {opponentGuessCount === 1 ? 'guess' : 'guesses'}</span>
+                    </span>
                     <span className="text-2xl font-mono font-bold text-blue-400">
                       {secrets.find(s => s.player_id !== myPlayerId)?.secret_number || '****'}
                     </span>

@@ -8,7 +8,7 @@ import { cn } from '../ui/Button';
 interface PlayerCardProps {
   name: string;
   isOnline: boolean;
-  status: 'playing' | 'waiting' | 'thinking' | 'winner' | 'loser' | 'disconnected';
+  status: 'playing' | 'waiting' | 'thinking' | 'winner' | 'loser' | 'draw' | 'disconnected';
   isTurn?: boolean;
 }
 
@@ -51,6 +51,7 @@ export function PlayerCard({ name, isOnline, status, isTurn }: PlayerCardProps) 
         {
           'bg-emerald-500 text-black': status === 'playing' || status === 'winner',
           'bg-amber-500 text-black animate-pulse': status === 'thinking',
+          'bg-amber-400 text-black': status === 'draw',
           'bg-slate-700 text-slate-300': status === 'waiting',
           'bg-red-500 text-black': status === 'loser' || status === 'disconnected',
         }
@@ -60,6 +61,7 @@ export function PlayerCard({ name, isOnline, status, isTurn }: PlayerCardProps) 
         {status === 'waiting' && 'Waiting'}
         {status === 'winner' && 'Winner!'}
         {status === 'loser' && 'Defeated'}
+        {status === 'draw' && 'Draw'}
         {status === 'disconnected' && 'Disconnected'}
       </div>
     </motion.div>

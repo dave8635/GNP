@@ -84,9 +84,13 @@ CREATE OR REPLACE FUNCTION submit_guess(
 ) RETURNS void AS $$
 DECLARE
     v_room record;
+    v_opponent_id uuid;
     v_opponent_secret text;
     v_number_score int := 0;
     v_position_score int := 0;
+    v_my_count int := 0;
+    v_opponent_count int := 0;
+    v_opponent_cracked boolean := false;
     i int;
     v_char char(1);
 BEGIN
@@ -123,15 +127,52 @@ BEGIN
     -- Insert guess
     INSERT INTO public.guesses (room_id, player_id, guess, number_score, position_score)
     VALUES (p_room_id, p_player_id, p_guess, v_number_score, v_position_score);
-    
-    -- Check win condition
+
+    -- Equal-guesses rule (mirrors lib/game/outcome.ts):
+    -- Players alternate, so the first cracker may have taken one more guess
+    -- than the opponent. The game does not end yet then: the opponent gets
+    -- one final equalizing guess. Crack it too -> draw (winner_id NULL);
+    -- miss -> the first cracker wins. Cracking at equal guess counts wins
+    -- immediately, because the opponent already had their equal chance.
+    SELECT id INTO v_opponent_id
+    FROM public.players
+    WHERE room_id = p_room_id AND id != p_player_id
+    LIMIT 1;
+
+    SELECT count(*) INTO v_my_count
+    FROM public.guesses
+    WHERE room_id = p_room_id AND player_id = p_player_id;
+
+    SELECT count(*) INTO v_opponent_count
+    FROM public.guesses
+    WHERE room_id = p_room_id AND player_id = v_opponent_id;
+
+    SELECT EXISTS (
+        SELECT 1 FROM public.guesses
+        WHERE room_id = p_room_id
+          AND player_id = v_opponent_id
+          AND position_score = 4
+    ) INTO v_opponent_cracked;
+
     IF v_position_score = 4 THEN
-        UPDATE public.rooms SET status = 'game_over', winner_id = p_player_id WHERE id = p_room_id;
+        IF v_opponent_cracked THEN
+            -- Equalizing guess also cracked it: draw.
+            UPDATE public.rooms SET status = 'game_over', winner_id = NULL WHERE id = p_room_id;
+        ELSIF v_my_count > v_opponent_count THEN
+            -- First crack, but opponent has had fewer guesses: they get
+            -- one final equalizing guess. Status stays 'playing', so the
+            -- secrets stay hidden.
+            UPDATE public.rooms SET current_turn_id = v_opponent_id WHERE id = p_room_id;
+        ELSE
+            -- Equal guess counts: immediate win.
+            UPDATE public.rooms SET status = 'game_over', winner_id = p_player_id WHERE id = p_room_id;
+        END IF;
+    ELSIF v_opponent_cracked THEN
+        -- This was the equalizing guess and it missed: first cracker wins.
+        UPDATE public.rooms SET status = 'game_over', winner_id = v_opponent_id WHERE id = p_room_id;
     ELSE
         -- Change turn to opponent
-        UPDATE public.rooms 
-        SET current_turn_id = (SELECT id FROM public.players WHERE room_id = p_room_id AND id != p_player_id LIMIT 1)
-        WHERE id = p_room_id;
+        UPDATE public.rooms SET current_turn_id = v_opponent_id WHERE id = p_room_id;
     END IF;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;

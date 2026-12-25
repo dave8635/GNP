@@ -7,6 +7,7 @@ import { PlayerCard } from '@/components/game/PlayerCard';
 import { GuessHistory } from '@/components/game/GuessHistory';
 import { validateGuess, isValidSecret } from '@/lib/game/validation';
 import { generateSecret, calculateClues, generateGuess } from '@/lib/game/ai';
+import { decideGuessOutcome } from '@/lib/game/outcome';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Loader2, Play, Home, RotateCcw, Brain, Dices } from 'lucide-react';
 import Link from 'next/link';
@@ -26,7 +27,7 @@ export default function VsAiPage() {
   const [guesses, setGuesses] = React.useState<any[]>([]);
   
   const [isPlayerTurn, setIsPlayerTurn] = React.useState(true);
-  const [winnerId, setWinnerId] = React.useState<'player' | 'ai' | null>(null);
+  const [winnerId, setWinnerId] = React.useState<'player' | 'ai' | 'draw' | null>(null);
   
   const [secretInput, setSecretInput] = React.useState('');
   const [guessInput, setGuessInput] = React.useState('');
@@ -77,11 +78,26 @@ export default function VsAiPage() {
         };
         
         setGuesses(prev => [newGuess, ...prev]);
-        
-        if (positionScore === 4) {
+
+        // Equal-guesses rule: see lib/game/outcome.ts
+        const outcome = decideGuessOutcome({
+          guesserCracked: positionScore === 4,
+          guesserCount: guesses.filter(g => !g.isMine).length + 1,
+          opponentCount: guesses.filter(g => g.isMine).length,
+          opponentAlreadyCracked: guesses.some(g => g.isMine && g.position_score === 4),
+        });
+        if (outcome === 'draw') {
+          setWinnerId('draw');
+          setGameStatus('game_over');
+        } else if (outcome === 'guesser_wins') {
           setWinnerId('ai');
           setGameStatus('game_over');
+        } else if (outcome === 'opponent_wins') {
+          // AI missed its equalizing guess; the player cracked it first.
+          setWinnerId('player');
+          setGameStatus('game_over');
         } else {
+          // 'continue' or 'final_guess' (player gets one equalizing guess)
           setIsPlayerTurn(true);
         }
       }, 1500); // 1.5s thinking delay
@@ -118,11 +134,26 @@ export default function VsAiPage() {
     
     setGuesses(prev => [newGuess, ...prev]);
     setGuessInput('');
-    
-    if (positionScore === 4) {
+
+    // Equal-guesses rule: see lib/game/outcome.ts
+    const outcome = decideGuessOutcome({
+      guesserCracked: positionScore === 4,
+      guesserCount: guesses.filter(g => g.isMine).length + 1,
+      opponentCount: guesses.filter(g => !g.isMine).length,
+      opponentAlreadyCracked: guesses.some(g => !g.isMine && g.position_score === 4),
+    });
+    if (outcome === 'draw') {
+      setWinnerId('draw');
+      setGameStatus('game_over');
+    } else if (outcome === 'guesser_wins') {
       setWinnerId('player');
       setGameStatus('game_over');
+    } else if (outcome === 'opponent_wins') {
+      // Player missed the equalizing guess; the AI cracked it first.
+      setWinnerId('ai');
+      setGameStatus('game_over');
     } else {
+      // 'continue' or 'final_guess' (AI gets one equalizing guess)
       setIsPlayerTurn(false);
     }
   };
@@ -204,6 +235,11 @@ export default function VsAiPage() {
 
   // View: Playing & Game Over Layout
   const aiName = difficulty === 'hard' ? 'Smart AI' : 'Random AI';
+  const myGuessCount = guesses.filter(g => g.isMine).length;
+  const aiGuessCount = guesses.filter(g => !g.isMine).length;
+  const playerCracked = guesses.some(g => g.isMine && g.position_score === 4);
+  const aiCracked = guesses.some(g => !g.isMine && g.position_score === 4);
+  const isFinalGuess = gameStatus === 'playing' && playerCracked !== aiCracked;
   
   return (
     <div className="min-h-dvh bg-slate-950 flex flex-col p-4 md:p-8">
@@ -213,13 +249,13 @@ export default function VsAiPage() {
           <PlayerCard 
             name="You" 
             isOnline={true} 
-            status={gameStatus === 'game_over' ? (winnerId === 'player' ? 'winner' : 'loser') : (isPlayerTurn ? 'playing' : 'waiting')} 
+            status={gameStatus === 'game_over' ? (winnerId === 'draw' ? 'draw' : winnerId === 'player' ? 'winner' : 'loser') : (isPlayerTurn ? 'playing' : 'waiting')} 
             isTurn={isPlayerTurn && gameStatus === 'playing'} 
           />
           <PlayerCard 
             name={aiName} 
             isOnline={true} 
-            status={gameStatus === 'game_over' ? (winnerId === 'ai' ? 'winner' : 'loser') : (!isPlayerTurn ? 'thinking' : 'waiting')} 
+            status={gameStatus === 'game_over' ? (winnerId === 'draw' ? 'draw' : winnerId === 'ai' ? 'winner' : 'loser') : (!isPlayerTurn ? 'thinking' : 'waiting')} 
             isTurn={!isPlayerTurn && gameStatus === 'playing'} 
           />
         </div>
@@ -240,11 +276,16 @@ export default function VsAiPage() {
                 {!isPlayerTurn && (
                    <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm z-10 flex flex-col items-center justify-center">
                      <Loader2 className="w-12 h-12 text-slate-500 animate-spin mb-4" />
-                     <h2 className="text-2xl font-black text-white mb-2">AI&apos;S TURN</h2>
-                     <p className="text-slate-400">Computing probabilities...</p>
+                     <h2 className="text-2xl font-black text-white mb-2">{isFinalGuess ? 'YOU CRACKED IT! 🎉' : "AI'S TURN"}</h2>
+                     <p className="text-slate-400">{isFinalGuess ? 'The AI gets one final guess to draw.' : 'Computing probabilities...'}</p>
                    </div>
                 )}
                 
+                {isFinalGuess && (
+                  <div className="w-full max-w-sm text-amber-300 text-sm font-bold bg-amber-950/40 border border-amber-500/50 rounded-lg p-3 mb-6">
+                    FINAL GUESS — the {aiName} cracked your code. Crack theirs now to draw!
+                  </div>
+                )}
                 <h1 className="text-2xl md:text-3xl font-black text-white mb-2 tracking-wide uppercase">Crack the code</h1>
                 <p className="text-slate-400 mb-6 md:mb-12 italic">Enter your best guess.</p>
 
@@ -284,7 +325,7 @@ export default function VsAiPage() {
                 initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
                 className={cn(
                   "border p-8 rounded-3xl shadow-2xl flex-1 flex flex-col items-center text-center",
-                  winnerId === 'player' ? "bg-emerald-950/30 border-emerald-500/50" : "bg-red-950/30 border-red-500/50"
+                  winnerId === 'draw' ? "bg-amber-950/30 border-amber-500/50" : winnerId === 'player' ? "bg-emerald-950/30 border-emerald-500/50" : "bg-red-950/30 border-red-500/50"
                 )}
               >
                 <div className="mb-6">
@@ -298,10 +339,12 @@ export default function VsAiPage() {
                     </span>
                   )}
                   <h1 className="text-5xl font-black text-white mb-2">
-                    {winnerId === 'player' ? 'CODE CRACKED 🎉' : 'GAME OVER'}
+                    {winnerId === 'draw' ? 'DRAW 🤝' : winnerId === 'player' ? 'CODE CRACKED 🎉' : 'GAME OVER'}
                   </h1>
                   <p className="text-xl font-bold text-slate-300">
-                    {winnerId === 'player' ? 'YOU BEAT THE AI!' : `THE ${aiName.toUpperCase()} WINS`}
+                    {winnerId === 'draw'
+                      ? `BOTH CRACKED IT IN ${myGuessCount} GUESSES`
+                      : winnerId === 'player' ? 'YOU BEAT THE AI!' : `THE ${aiName.toUpperCase()} WINS`}
                   </p>
                 </div>
 
@@ -309,14 +352,20 @@ export default function VsAiPage() {
                   <h3 className="text-sm font-bold text-slate-500 tracking-widest uppercase mb-4">FINAL NUMBERS</h3>
                   
                   <div className="flex justify-between items-center mb-4 pb-4 border-b border-slate-800">
-                    <span className="font-bold text-slate-300">You</span>
+                    <span className="font-bold text-slate-300">
+                      You
+                      <span className="block text-xs font-medium text-slate-500">{myGuessCount} {myGuessCount === 1 ? 'guess' : 'guesses'}</span>
+                    </span>
                     <span className="text-2xl font-mono font-bold text-emerald-400">
                       {playerSecret}
                     </span>
                   </div>
                   
                   <div className="flex justify-between items-center">
-                    <span className="font-bold text-slate-300">{aiName}</span>
+                    <span className="font-bold text-slate-300">
+                      {aiName}
+                      <span className="block text-xs font-medium text-slate-500">{aiGuessCount} {aiGuessCount === 1 ? 'guess' : 'guesses'}</span>
+                    </span>
                     <span className="text-2xl font-mono font-bold text-blue-400">
                       {aiSecret}
                     </span>

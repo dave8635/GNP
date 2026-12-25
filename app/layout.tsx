@@ -23,7 +23,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {children}
+        <footer className="bg-slate-950 px-4 py-3 text-center text-xs text-slate-500">
+          © {new Date().getFullYear()} Dawit.K
+        </footer>
+      </body>
     </html>
   );
 }

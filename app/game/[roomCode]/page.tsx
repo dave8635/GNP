@@ -325,6 +325,9 @@ export default function GameRoom() {
   };
 
   const handleGuess = async () => {
+    // Guess boxes stay editable while waiting so a guess can be prepared,
+    // but submitting is only possible on your own turn.
+    if (currentTurnId !== myPlayerId || isGuessing) return;
     const valResult = validateGuess(guessInput);
     if (!valResult.isValid) {
       setErrorMsg(valResult.error || 'Invalid guess.');
@@ -644,20 +647,28 @@ export default function GameRoom() {
                 className="bg-slate-900 border border-slate-800 p-5 md:p-8 rounded-3xl shadow-2xl flex-1 flex flex-col justify-center items-center text-center relative overflow-hidden scroll-mt-4"
               >
                 {!isMyTurn && (
-                  <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm z-10 flex flex-col items-center justify-center p-6">
-                    <Loader2 className="w-12 h-12 text-slate-500 animate-spin mb-4" />
-                    <h2 className="text-2xl font-black text-white mb-2">
+                  <div className="w-full max-w-sm text-slate-300 text-sm font-bold bg-slate-950/60 border border-slate-700 rounded-lg p-3 mb-6">
+                    <span className="flex items-center justify-center gap-2 text-white">
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                       {iCracked
                         ? 'YOU CRACKED IT! 🎉'
-                        : `${(turnPlayer?.name ?? 'OPPONENT').toUpperCase()}'S TURN`}
-                    </h2>
-                    <p className="text-slate-400">
+                        : `${(turnPlayer?.name ?? 'OPPONENT').toUpperCase()}'S TURN${
+                            isThreePlayer && turnPlayer
+                              ? ` — GUESSING ${(
+                                  orderedPlayers[
+                                    targetSeat(orderedPlayers.indexOf(turnPlayer), playerCount)
+                                  ]?.name ?? ''
+                                ).toUpperCase()}`
+                              : ''
+                          }`}
+                    </span>
+                    <span className="block mt-1 font-medium text-slate-400">
                       {isFinalPhase
                         ? iCracked
                           ? 'Final guesses are happening — equal guesses decide it.'
                           : `${crackers.map(p => p.name).join(' and ')} cracked it. Final guesses decide it.`
-                        : "They're calculating..."}
-                    </p>
+                        : 'Prepare your guess below — the button unlocks on your turn.'}
+                    </span>
                   </div>
                 )}
 
@@ -671,10 +682,10 @@ export default function GameRoom() {
                 <h1 className="text-2xl md:text-3xl font-black text-white mb-2 tracking-wide uppercase">
                   Crack {targetPlayer ? `${targetPlayer.name}'s` : 'the'} code
                 </h1>
-                <p className="text-slate-400 mb-6 md:mb-12 italic">Enter your best guess.</p>
+                <p className="text-slate-400 mb-6 md:mb-12 italic">{isMyTurn ? 'Enter your best guess.' : 'Get your guess ready.'}</p>
 
                 <div className="mb-6 md:mb-8 w-full flex justify-center">
-                  <DigitInputGroup value={guessInput} onChange={v => { setGuessInput(v); setErrorMsg(''); }} disabled={!isMyTurn} autoFocus={isMyTurn} />
+                  <DigitInputGroup value={guessInput} onChange={v => { setGuessInput(v); setErrorMsg(''); }} disabled={isGuessing} autoFocus={isMyTurn} />
                 </div>
 
                 {errorMsg && (
@@ -805,7 +816,7 @@ export default function GameRoom() {
           {/* flex-none on mobile: flex-1 (basis 0) lets iOS WebKit collapse
               this fixed-height panel to just its heading, hiding the list.
               A definite height also lets the page scroll to reveal it. */}
-          <div id="match-history" className="bg-slate-900 border border-slate-800 p-5 md:p-6 rounded-3xl shadow-2xl flex-none lg:flex-1 flex flex-col h-[520px] lg:h-[600px] scroll-mt-4">
+          <div id="match-history" className="bg-slate-900 border border-slate-800 p-4 md:p-6 rounded-3xl shadow-2xl flex-none lg:flex-1 flex flex-col h-[520px] lg:h-[600px] scroll-mt-4">
             <div className="flex items-center justify-between gap-4 mb-4 md:mb-6">
               <h2 className="text-xl font-black text-white uppercase tracking-wider">Match History</h2>
               <a href="#guess-panel" className="text-sm font-bold text-emerald-400 underline underline-offset-4 lg:hidden">

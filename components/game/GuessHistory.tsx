@@ -52,12 +52,31 @@ export function GuessHistory({ guesses, myPlayerName, opponentName, columns }: G
     );
   }
 
+  const dense = cols.length >= 3;
+
   const renderGuessList = (column: HistoryColumn) => (
     <div key={column.title} className="flex-1 flex flex-col min-w-0 min-h-0">
-      <div className="text-xs font-bold text-slate-400 uppercase tracking-wider text-center sticky top-0 bg-slate-900 pb-3 pt-1 z-10 border-b border-slate-800 mb-4 truncate">
-        {column.title}
+      <div
+        className={cn(
+          'font-bold text-slate-400 uppercase text-center sticky top-0 bg-slate-900 pb-3 pt-1 z-10 border-b border-slate-800 mb-4 break-words leading-tight',
+          dense ? 'text-[10px] tracking-wide min-h-10 flex flex-col items-center justify-end' : 'text-xs tracking-wider truncate'
+        )}
+      >
+        {dense && column.title.includes(' → ') ? (
+          <>
+            <span className="max-w-full break-words">{column.title.split(' → ')[0]}</span>
+            <span className="max-w-full break-words text-slate-500">→ {column.title.split(' → ')[1]}</span>
+          </>
+        ) : (
+          column.title
+        )}
       </div>
-      <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] pr-2 scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-transparent pb-4">
+      <div
+        className={cn(
+          'flex-1 min-h-0 min-w-0 w-full flex flex-col overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-transparent pb-4',
+          dense ? 'gap-2 pr-0.5' : 'gap-3 pr-2'
+        )}
+      >
         <AnimatePresence initial={false}>
           {column.guesses.map((guess, index) => (
             <motion.div
@@ -66,12 +85,18 @@ export function GuessHistory({ guesses, myPlayerName, opponentName, columns }: G
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ duration: 0.3, type: 'spring' }}
               className={cn(
-                'flex flex-col p-3 rounded-xl border-2 shadow-sm',
+                'flex flex-col rounded-xl border-2 shadow-sm w-full max-w-full min-w-0 overflow-hidden',
+                dense ? 'p-2' : 'p-3',
                 ACCENT_CLASSES[column.accent]
               )}
             >
-              <div className="flex justify-between items-center mb-2">
-                <div className="text-xl font-mono font-bold tracking-widest text-white">
+              <div className={cn('flex items-center mb-2 min-w-0', dense ? 'flex-col justify-center gap-1' : 'justify-between')}>
+                <div
+                  className={cn(
+                    'font-mono font-bold text-white whitespace-nowrap',
+                    dense ? 'text-base tracking-[0.12em]' : 'text-xl tracking-widest'
+                  )}
+                >
                   {guess.guess}
                 </div>
                 {guess.position_score === 4 && (
@@ -81,14 +106,24 @@ export function GuessHistory({ guesses, myPlayerName, opponentName, columns }: G
                 )}
               </div>
 
-              <div className="flex justify-between gap-2">
-                <div className="flex flex-col items-center bg-slate-950/50 rounded px-2 py-1 flex-1">
-                  <span className="text-[10px] text-slate-400 font-bold">NUM</span>
-                  <span className="text-lg font-bold text-blue-400">{guess.number_score}</span>
+              <div className={cn('flex justify-between w-full min-w-0', dense ? 'gap-1' : 'gap-2')}>
+                <div
+                  className={cn(
+                    'flex flex-col items-center bg-slate-950/50 rounded py-1 flex-1 min-w-0',
+                    dense ? 'px-0.5' : 'px-2'
+                  )}
+                >
+                  <span className={cn('text-slate-400 font-bold whitespace-nowrap', dense ? 'text-[9px]' : 'text-[10px]')}>NUM</span>
+                  <span className={cn('font-bold text-blue-400', dense ? 'text-base' : 'text-lg')}>{guess.number_score}</span>
                 </div>
-                <div className="flex flex-col items-center bg-slate-950/50 rounded px-2 py-1 flex-1">
-                  <span className="text-[10px] text-slate-400 font-bold">POS</span>
-                  <span className="text-lg font-bold text-emerald-400">{guess.position_score}</span>
+                <div
+                  className={cn(
+                    'flex flex-col items-center bg-slate-950/50 rounded py-1 flex-1 min-w-0',
+                    dense ? 'px-0.5' : 'px-2'
+                  )}
+                >
+                  <span className={cn('text-slate-400 font-bold whitespace-nowrap', dense ? 'text-[9px]' : 'text-[10px]')}>POS</span>
+                  <span className={cn('font-bold text-emerald-400', dense ? 'text-base' : 'text-lg')}>{guess.position_score}</span>
                 </div>
               </div>
 
@@ -110,7 +145,7 @@ export function GuessHistory({ guesses, myPlayerName, opponentName, columns }: G
   );
 
   return (
-    <div className="flex gap-4 h-full min-h-0 overflow-hidden">
+    <div className={cn('flex h-full min-h-0 min-w-0 w-full overflow-hidden', dense ? 'gap-2' : 'gap-4')}>
       {cols.map((column, i) => (
         <React.Fragment key={column.title}>
           {i > 0 && <div className="w-px bg-slate-800 shrink-0" />}

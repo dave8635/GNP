@@ -58,7 +58,7 @@ export function GuessHistory({ guesses, myPlayerName, opponentName, columns }: G
     <div key={column.title} className="flex-1 flex flex-col min-w-0 min-h-0">
       <div
         className={cn(
-          'font-bold text-slate-400 uppercase text-center sticky top-0 bg-slate-900 pb-3 pt-1 z-10 border-b border-slate-800 mb-4 break-words leading-tight',
+          'shrink-0 font-bold text-slate-400 uppercase text-center sticky top-0 bg-slate-900 pb-3 pt-1 z-10 border-b border-slate-800 mb-4 break-words leading-tight',
           dense ? 'text-[10px] tracking-wide min-h-10 flex flex-col items-center justify-end' : 'text-xs tracking-wider truncate'
         )}
       >
@@ -85,12 +85,12 @@ export function GuessHistory({ guesses, myPlayerName, opponentName, columns }: G
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ duration: 0.3, type: 'spring' }}
               className={cn(
-                'flex flex-col rounded-xl border-2 shadow-sm w-full max-w-full min-w-0 overflow-hidden',
+                'flex flex-col shrink-0 rounded-xl border-2 shadow-sm w-full max-w-full min-w-0 overflow-hidden',
                 dense ? 'p-2' : 'p-3',
                 ACCENT_CLASSES[column.accent]
               )}
             >
-              <div className={cn('flex items-center mb-2 min-w-0', dense ? 'flex-col justify-center gap-1' : 'justify-between')}>
+              <div className={cn('flex shrink-0 items-center mb-2 min-w-0', dense ? 'flex-col justify-center gap-1' : 'justify-between')}>
                 <div
                   className={cn(
                     'font-mono font-bold text-white whitespace-nowrap',
@@ -106,10 +106,10 @@ export function GuessHistory({ guesses, myPlayerName, opponentName, columns }: G
                 )}
               </div>
 
-              <div className={cn('flex justify-between w-full min-w-0', dense ? 'gap-1' : 'gap-2')}>
+              <div className={cn('flex shrink-0 justify-between w-full min-w-0', dense ? 'gap-1' : 'gap-2')}>
                 <div
                   className={cn(
-                    'flex flex-col items-center bg-slate-950/50 rounded py-1 flex-1 min-w-0',
+                    'flex shrink-0 flex-col items-center bg-slate-950/50 rounded py-1 flex-1 min-w-0',
                     dense ? 'px-0.5' : 'px-2'
                   )}
                 >
@@ -118,7 +118,7 @@ export function GuessHistory({ guesses, myPlayerName, opponentName, columns }: G
                 </div>
                 <div
                   className={cn(
-                    'flex flex-col items-center bg-slate-950/50 rounded py-1 flex-1 min-w-0',
+                    'flex shrink-0 flex-col items-center bg-slate-950/50 rounded py-1 flex-1 min-w-0',
                     dense ? 'px-0.5' : 'px-2'
                   )}
                 >
@@ -128,7 +128,7 @@ export function GuessHistory({ guesses, myPlayerName, opponentName, columns }: G
               </div>
 
               {index === 0 && (
-                <div className="mt-2 pt-2 border-t border-slate-800/50 text-[11px] italic text-slate-400 text-center leading-tight">
+                <div className="mt-2 shrink-0 pt-2 border-t border-slate-800/50 text-[11px] italic text-slate-400 text-center leading-tight">
                   {guess.position_score === 4 && 'Secret revealed.'}
                   {guess.number_score === 4 && guess.position_score === 3 && 'One position away.'}
                   {guess.number_score === 4 && guess.position_score < 3 && 'All digits, wrong pos.'}

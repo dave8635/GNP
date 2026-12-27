@@ -10,7 +10,9 @@
  * same number of guesses, they win immediately — the first player already
  * had their equal chance and missed.
  *
- * The multiplayer Supabase RPC `submit_guess` mirrors this exact logic.
+ * The multiplayer Supabase RPC `submit_guess` mirrors this exact logic,
+ * generalized to three players for the triangular mode (see
+ * decideMultiGuessOutcome below).
  */
 export type GuessOutcome =
   | 'continue' // nobody has cracked it yet; turn switches
@@ -43,4 +45,91 @@ export function decideGuessOutcome({
   }
   if (opponentAlreadyCracked) return 'opponent_wins';
   return 'continue';
+}
+
+// --- Three-player triangular mode -----------------------------------------
+//
+// Join order defines seats A, B, C. A guesses B's secret, B guesses C's,
+// C guesses A's, in sequential rotation. The equal-guesses rule
+// generalizes: once someone cracks their target, every player who has
+// taken fewer guesses than the cracker gets an equalizing final guess in
+// rotation. When guess counts are equal, the cracker(s) with the fewest
+// guesses win; more than one cracker at that count is a draw.
+
+/** Seat index of the player whose secret `seat` is guessing. */
+export function targetSeat(seat: number, playerCount: number): number {
+  return (seat + 1) % playerCount;
+}
+
+export interface MultiPlayerState {
+  id: string;
+  /** Total guesses taken, including any guess just made. */
+  guessCount: number;
+  /** Has this player cracked their target's code? */
+  cracked: boolean;
+}
+
+export interface MultiGuessOutcome {
+  status: 'continue' | 'final_guesses' | 'game_over';
+  /** Whose turn is next; null when the game is over. */
+  nextPlayerId: string | null;
+  /** Players still owed an equalizing final guess, in turn order. */
+  finalGuessPlayerIds: string[];
+  /** Winners when status is 'game_over' (more than one = draw). */
+  winnerIds: string[];
+}
+
+/**
+ * Decide the state after a guess, given every player in rotation order
+ * (seat order) with their post-guess counts, and who just guessed.
+ * Works for 2 players too, matching decideGuessOutcome.
+ */
+export function decideMultiGuessOutcome(
+  playersInRotation: MultiPlayerState[],
+  guesserId: string
+): MultiGuessOutcome {
+  const n = playersInRotation.length;
+  const guesserIndex = playersInRotation.findIndex(p => p.id === guesserId);
+  const nextInRotation = (fromIndex: number) =>
+    playersInRotation[(fromIndex + 1) % n].id;
+
+  const crackers = playersInRotation.filter(p => p.cracked);
+  if (crackers.length === 0) {
+    return {
+      status: 'continue',
+      nextPlayerId: nextInRotation(guesserIndex),
+      finalGuessPlayerIds: [],
+      winnerIds: [],
+    };
+  }
+
+  // The fewest guesses any cracker needed sets the count everyone must
+  // reach before the game can end.
+  const targetCount = Math.min(...crackers.map(p => p.guessCount));
+
+  // Players still owed an equalizing guess, in rotation order starting
+  // after the player who just guessed.
+  const finalGuessPlayerIds: string[] = [];
+  for (let step = 1; step < n; step++) {
+    const player = playersInRotation[(guesserIndex + step) % n];
+    if (player.guessCount < targetCount) finalGuessPlayerIds.push(player.id);
+  }
+
+  if (finalGuessPlayerIds.length > 0) {
+    return {
+      status: 'final_guesses',
+      nextPlayerId: finalGuessPlayerIds[0],
+      finalGuessPlayerIds,
+      winnerIds: [],
+    };
+  }
+
+  return {
+    status: 'game_over',
+    nextPlayerId: null,
+    finalGuessPlayerIds: [],
+    winnerIds: crackers
+      .filter(p => p.guessCount === targetCount)
+      .map(p => p.id),
+  };
 }

@@ -3,8 +3,10 @@ CREATE TABLE public.rooms (
   id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
   room_code text UNIQUE NOT NULL,
   status text NOT NULL DEFAULT 'waiting_for_opponent', -- 'waiting_for_opponent', 'choosing_secret', 'playing', 'game_over'
+  player_count integer NOT NULL DEFAULT 2 CHECK (player_count IN (2, 3)), -- 2 = classic, 3 = triangular
   current_turn_id uuid,
-  winner_id uuid,
+  winner_id uuid, -- single winner; NULL on a draw (see winner_ids)
+  winner_ids uuid[] NOT NULL DEFAULT ARRAY[]::uuid[], -- all winners; >1 means draw
   created_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL,
   updated_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL
 );
@@ -14,6 +16,7 @@ CREATE TABLE public.players (
   id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
   room_id uuid REFERENCES public.rooms(id) ON DELETE CASCADE,
   name text NOT NULL,
+  seat integer, -- join order 0..player_count-1; defines rotation/targets
   is_ready boolean DEFAULT false,
   joined_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL
 );
@@ -34,11 +37,17 @@ CREATE TABLE public.guesses (
   id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
   room_id uuid REFERENCES public.rooms(id) ON DELETE CASCADE,
   player_id uuid REFERENCES public.players(id) ON DELETE CASCADE,
+  target_player_id uuid REFERENCES public.players(id) ON DELETE SET NULL, -- whose secret was guessed
   guess text NOT NULL,
   number_score integer NOT NULL,
   position_score integer NOT NULL,
   created_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+-- One player per seat in a room
+CREATE UNIQUE INDEX players_room_seat_unique
+  ON public.players (room_id, seat)
+  WHERE seat IS NOT NULL;
 
 -- Enable RLS
 ALTER TABLE public.rooms ENABLE ROW LEVEL SECURITY;
@@ -76,7 +85,14 @@ CREATE POLICY "Allow anon insert on player_secrets" ON public.player_secrets FOR
 -- Allow delete for rematch
 CREATE POLICY "Allow anon delete on player_secrets" ON public.player_secrets FOR DELETE TO anon USING (true);
 
--- Function to submit a guess securely (bypasses RLS)
+-- Function to submit a guess securely (bypasses RLS).
+-- Generalized for 2-player and 3-player triangular rooms: join order
+-- (seat) defines rotation; each player guesses the next player's secret
+-- (2P: the opponent; 3P: A->B, B->C, C->A). Equal-guesses rule mirrors
+-- lib/game/outcome.ts decideMultiGuessOutcome: once someone cracks their
+-- target, players with fewer guesses get equalizing final guesses in
+-- rotation; at equal counts the cracker(s) with the fewest guesses win
+-- (more than one = draw, winner_id NULL and winner_ids lists them all).
 CREATE OR REPLACE FUNCTION submit_guess(
     p_room_id uuid,
     p_player_id uuid,
@@ -84,109 +100,176 @@ CREATE OR REPLACE FUNCTION submit_guess(
 ) RETURNS void AS $$
 DECLARE
     v_room record;
-    v_opponent_id uuid;
-    v_opponent_secret text;
+    v_players uuid[];
+    v_n int;
+    v_idx int;
+    v_target_id uuid;
+    v_target_secret text;
     v_number_score int := 0;
     v_position_score int := 0;
-    v_my_count int := 0;
-    v_opponent_count int := 0;
-    v_opponent_cracked boolean := false;
+    v_counts int[];
+    v_cracked boolean[];
+    v_target_count int;
+    v_pending uuid[];
+    v_winners uuid[];
     i int;
+    k int;
     v_char char(1);
 BEGIN
-    -- Validate room and turn
-    SELECT * INTO v_room FROM public.rooms WHERE id = p_room_id;
+    -- Validate guess format (4 unique digits, same as the client)
+    IF p_guess !~ '^[0-9]{4}$'
+       OR (SELECT count(DISTINCT ch) FROM regexp_split_to_table(p_guess, '') AS ch) <> 4 THEN
+        RAISE EXCEPTION 'Guess must be 4 unique digits';
+    END IF;
+
+    -- Lock the room row so simultaneous guesses serialize
+    SELECT * INTO v_room FROM public.rooms WHERE id = p_room_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Room not found';
+    END IF;
     IF v_room.status != 'playing' THEN
         RAISE EXCEPTION 'Game is not in playing state';
     END IF;
     IF v_room.current_turn_id != p_player_id THEN
         RAISE EXCEPTION 'Not your turn';
     END IF;
-    
-    -- Get opponent's secret
-    SELECT secret_number INTO v_opponent_secret 
-    FROM public.player_secrets 
-    WHERE room_id = p_room_id AND player_id != p_player_id
-    LIMIT 1;
-    
-    IF v_opponent_secret IS NULL THEN
-        RAISE EXCEPTION 'Opponent secret not found';
+
+    -- Players in rotation (seat) order
+    SELECT array_agg(id ORDER BY seat NULLS LAST, joined_at, id)
+    INTO v_players
+    FROM public.players
+    WHERE room_id = p_room_id;
+
+    v_n := coalesce(array_length(v_players, 1), 0);
+    IF v_n <> v_room.player_count THEN
+        RAISE EXCEPTION 'Room is not full';
     END IF;
-    
+
+    v_idx := array_position(v_players, p_player_id);
+    IF v_idx IS NULL THEN
+        RAISE EXCEPTION 'Player not in room';
+    END IF;
+
+    -- Target is the next player in rotation
+    v_target_id := v_players[(v_idx % v_n) + 1];
+
+    SELECT secret_number INTO v_target_secret
+    FROM public.player_secrets
+    WHERE room_id = p_room_id AND player_id = v_target_id;
+
+    IF v_target_secret IS NULL THEN
+        RAISE EXCEPTION 'Target secret not found';
+    END IF;
+
     -- Calculate scores
     FOR i IN 1..4 LOOP
         v_char := substr(p_guess, i, 1);
-        IF substr(v_opponent_secret, i, 1) = v_char THEN
+        IF substr(v_target_secret, i, 1) = v_char THEN
             v_position_score := v_position_score + 1;
             v_number_score := v_number_score + 1;
-        ELSIF strpos(v_opponent_secret, v_char) > 0 THEN
+        ELSIF strpos(v_target_secret, v_char) > 0 THEN
             v_number_score := v_number_score + 1;
         END IF;
     END LOOP;
-    
+
     -- Insert guess
-    INSERT INTO public.guesses (room_id, player_id, guess, number_score, position_score)
-    VALUES (p_room_id, p_player_id, p_guess, v_number_score, v_position_score);
+    INSERT INTO public.guesses (room_id, player_id, target_player_id, guess, number_score, position_score)
+    VALUES (p_room_id, p_player_id, v_target_id, p_guess, v_number_score, v_position_score);
 
-    -- Equal-guesses rule (mirrors lib/game/outcome.ts):
-    -- Players alternate, so the first cracker may have taken one more guess
-    -- than the opponent. The game does not end yet then: the opponent gets
-    -- one final equalizing guess. Crack it too -> draw (winner_id NULL);
-    -- miss -> the first cracker wins. Cracking at equal guess counts wins
-    -- immediately, because the opponent already had their equal chance.
-    SELECT id INTO v_opponent_id
-    FROM public.players
-    WHERE room_id = p_room_id AND id != p_player_id
-    LIMIT 1;
+    -- Per-player guess counts and cracked flags, aligned with v_players
+    SELECT array_agg(cnt ORDER BY ord), array_agg(crk ORDER BY ord)
+    INTO v_counts, v_cracked
+    FROM (
+        SELECT p.ord,
+               count(g.id)::int AS cnt,
+               coalesce(bool_or(g.position_score = 4), false) AS crk
+        FROM unnest(v_players) WITH ORDINALITY AS p(id, ord)
+        LEFT JOIN public.guesses g
+          ON g.room_id = p_room_id AND g.player_id = p.id
+        GROUP BY p.ord
+    ) s;
 
-    SELECT count(*) INTO v_my_count
-    FROM public.guesses
-    WHERE room_id = p_room_id AND player_id = p_player_id;
-
-    SELECT count(*) INTO v_opponent_count
-    FROM public.guesses
-    WHERE room_id = p_room_id AND player_id = v_opponent_id;
-
-    SELECT EXISTS (
-        SELECT 1 FROM public.guesses
-        WHERE room_id = p_room_id
-          AND player_id = v_opponent_id
-          AND position_score = 4
-    ) INTO v_opponent_cracked;
-
-    IF v_position_score = 4 THEN
-        IF v_opponent_cracked THEN
-            -- Equalizing guess also cracked it: draw.
-            UPDATE public.rooms SET status = 'game_over', winner_id = NULL WHERE id = p_room_id;
-        ELSIF v_my_count > v_opponent_count THEN
-            -- First crack, but opponent has had fewer guesses: they get
-            -- one final equalizing guess. Status stays 'playing', so the
-            -- secrets stay hidden.
-            UPDATE public.rooms SET current_turn_id = v_opponent_id WHERE id = p_room_id;
-        ELSE
-            -- Equal guess counts: immediate win.
-            UPDATE public.rooms SET status = 'game_over', winner_id = p_player_id WHERE id = p_room_id;
+    -- Fewest guesses any cracker needed; NULL while nobody has cracked
+    v_target_count := NULL;
+    FOR i IN 1..v_n LOOP
+        IF v_cracked[i] AND (v_target_count IS NULL OR v_counts[i] < v_target_count) THEN
+            v_target_count := v_counts[i];
         END IF;
-    ELSIF v_opponent_cracked THEN
-        -- This was the equalizing guess and it missed: first cracker wins.
-        UPDATE public.rooms SET status = 'game_over', winner_id = v_opponent_id WHERE id = p_room_id;
+    END LOOP;
+
+    IF v_target_count IS NULL THEN
+        -- Nobody cracked yet: next player in rotation
+        UPDATE public.rooms
+        SET current_turn_id = v_players[(v_idx % v_n) + 1]
+        WHERE id = p_room_id;
     ELSE
-        -- Change turn to opponent
-        UPDATE public.rooms SET current_turn_id = v_opponent_id WHERE id = p_room_id;
+        -- Players still owed an equalizing final guess, in rotation
+        -- order starting after the guesser
+        v_pending := ARRAY[]::uuid[];
+        FOR k IN 1..(v_n - 1) LOOP
+            i := ((v_idx - 1 + k) % v_n) + 1;
+            IF v_counts[i] < v_target_count THEN
+                v_pending := v_pending || v_players[i];
+            END IF;
+        END LOOP;
+
+        IF array_length(v_pending, 1) IS NOT NULL THEN
+            -- Final guesses remain; status stays 'playing' so the
+            -- secrets stay hidden
+            UPDATE public.rooms
+            SET current_turn_id = v_pending[1]
+            WHERE id = p_room_id;
+        ELSE
+            -- Counts are equal: cracker(s) at the target count win
+            v_winners := ARRAY[]::uuid[];
+            FOR i IN 1..v_n LOOP
+                IF v_cracked[i] AND v_counts[i] = v_target_count THEN
+                    v_winners := v_winners || v_players[i];
+                END IF;
+            END LOOP;
+
+            UPDATE public.rooms
+            SET status = 'game_over',
+                winner_ids = v_winners,
+                winner_id = CASE
+                    WHEN array_length(v_winners, 1) = 1 THEN v_winners[1]
+                    ELSE NULL
+                END,
+                current_turn_id = NULL
+            WHERE id = p_room_id;
+        END IF;
     END IF;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
--- Function to lock in a secret and optionally start the game
+-- Function to lock in a secret and start the game once every player in
+-- the room (2 or 3) has locked one in. 2-player keeps the random first
+-- turn; 3-player starts with seat A so the triangle rotation is A,B,C.
 CREATE OR REPLACE FUNCTION lock_in_secret(
     p_room_id uuid,
     p_player_id uuid,
     p_secret text
 ) RETURNS void AS $$
 DECLARE
+    v_room record;
+    v_player_total int;
     v_ready_count int;
     v_first_player_id uuid;
 BEGIN
+    SELECT * INTO v_room FROM public.rooms WHERE id = p_room_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Room not found';
+    END IF;
+    IF v_room.status IN ('playing', 'game_over') THEN
+        RAISE EXCEPTION 'Game already started';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM public.players
+        WHERE id = p_player_id AND room_id = p_room_id
+    ) THEN
+        RAISE EXCEPTION 'Player not in room';
+    END IF;
+
     -- Insert the secret
     INSERT INTO public.player_secrets (player_id, room_id, secret_number)
     VALUES (p_player_id, p_room_id, p_secret)
@@ -195,15 +278,32 @@ BEGIN
     -- Mark player as ready
     UPDATE public.players SET is_ready = true WHERE id = p_player_id;
 
-    -- Check if both are ready
-    SELECT count(*) INTO v_ready_count FROM public.players WHERE room_id = p_room_id AND is_ready = true;
-    
-    IF v_ready_count = 2 THEN
-        -- Randomly select first turn
-        SELECT id INTO v_first_player_id FROM public.players WHERE room_id = p_room_id ORDER BY random() LIMIT 1;
-        
-        UPDATE public.rooms 
-        SET status = 'playing', current_turn_id = v_first_player_id
+    SELECT count(*), count(*) FILTER (WHERE is_ready)
+    INTO v_player_total, v_ready_count
+    FROM public.players
+    WHERE room_id = p_room_id;
+
+    IF v_player_total = v_room.player_count
+       AND v_ready_count = v_room.player_count THEN
+        IF v_room.player_count = 3 THEN
+            SELECT id INTO v_first_player_id
+            FROM public.players
+            WHERE room_id = p_room_id
+            ORDER BY seat NULLS LAST, joined_at, id
+            LIMIT 1;
+        ELSE
+            SELECT id INTO v_first_player_id
+            FROM public.players
+            WHERE room_id = p_room_id
+            ORDER BY random()
+            LIMIT 1;
+        END IF;
+
+        UPDATE public.rooms
+        SET status = 'playing',
+            current_turn_id = v_first_player_id,
+            winner_id = NULL,
+            winner_ids = ARRAY[]::uuid[]
         WHERE id = p_room_id;
     END IF;
 END;

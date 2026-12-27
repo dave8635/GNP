@@ -11,6 +11,15 @@ import { GuessHistory, GuessRecord } from '@/components/game/GuessHistory';
 import { validateGuess, isValidSecret } from '@/lib/game/validation';
 import { calculateClues } from '@/lib/game/ai';
 import { decideGuessOutcome } from '@/lib/game/outcome';
+import {
+  SESSION_KEYS,
+  saveSession,
+  loadSession,
+  clearSession,
+  isRecord,
+  isSavedGuessList,
+  isSecretString,
+} from '@/lib/game/persistence';
 
 type Phase =
   | 'names'
@@ -21,6 +30,40 @@ type Phase =
   | 'game_over';
 
 type PlayerIndex = 0 | 1;
+
+interface PassPlaySnapshot {
+  phase: Exclude<Phase, 'names' | 'game_over'>;
+  names: [string, string];
+  secrets: [string, string];
+  current: PlayerIndex;
+  passTo: PlayerIndex;
+  passNext: 'secret' | 'playing';
+  guesses: GuessRecord[];
+  lastGuess: GuessRecord | null;
+  lastWasFinalChance: boolean;
+}
+
+function isPlayerIndex(v: unknown): v is PlayerIndex {
+  return v === 0 || v === 1;
+}
+
+function isPassPlaySnapshot(data: unknown): data is PassPlaySnapshot {
+  if (!isRecord(data)) return false;
+  if (!['secret', 'pass', 'playing', 'guess_result'].includes(data.phase as string)) return false;
+  if (!Array.isArray(data.names) || data.names.length !== 2 ||
+      !data.names.every(n => typeof n === 'string')) return false;
+  if (!Array.isArray(data.secrets) || data.secrets.length !== 2 ||
+      !data.secrets.every(s => s === '' || isSecretString(s))) return false;
+  // Once play has started both secrets must exist.
+  if ((data.phase === 'playing' || data.phase === 'guess_result') &&
+      !data.secrets.every(s => isSecretString(s))) return false;
+  if (!isPlayerIndex(data.current) || !isPlayerIndex(data.passTo)) return false;
+  if (data.passNext !== 'secret' && data.passNext !== 'playing') return false;
+  if (!isSavedGuessList(data.guesses)) return false;
+  if (data.phase === 'guess_result' &&
+      !(isRecord(data.lastGuess) && isSavedGuessList([data.lastGuess]))) return false;
+  return typeof data.lastWasFinalChance === 'boolean';
+}
 
 // Background tint per player so it's obvious whose turn it is at a glance.
 // Always paired with the player's name in text, never color alone.
@@ -42,6 +85,59 @@ export default function PassAndPlayPage() {
   const [errorMsg, setErrorMsg] = React.useState('');
   const [lastGuess, setLastGuess] = React.useState<GuessRecord | null>(null);
   const [lastWasFinalChance, setLastWasFinalChance] = React.useState(false);
+  const [hydrated, setHydrated] = React.useState(false);
+
+  // Restore a saved game from this browser (reload / interruption).
+  // A restored 'pass' phase keeps secrets hidden behind the handoff.
+  /* eslint-disable react-hooks/set-state-in-effect -- hydrating state from localStorage on mount */
+  React.useEffect(() => {
+    const saved = loadSession(SESSION_KEYS.passPlay, isPassPlaySnapshot);
+    if (saved) {
+      setNames(saved.names);
+      setNameInputs([...saved.names]);
+      setSecrets(saved.secrets);
+      setCurrent(saved.current);
+      setPassTo(saved.passTo);
+      setPassNext(saved.passNext);
+      setGuesses(saved.guesses);
+      setLastGuess(saved.lastGuess);
+      setLastWasFinalChance(saved.lastWasFinalChance);
+      setPhase(saved.phase);
+    }
+    setHydrated(true);
+  }, []);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  // Persist progress in this browser only; clear on names/game over.
+  React.useEffect(() => {
+    if (!hydrated) return;
+    if (phase === 'names' || phase === 'game_over') {
+      clearSession(SESSION_KEYS.passPlay);
+    } else {
+      saveSession<PassPlaySnapshot>(SESSION_KEYS.passPlay, {
+        phase,
+        names,
+        secrets,
+        current,
+        passTo,
+        passNext,
+        guesses,
+        lastGuess,
+        lastWasFinalChance,
+      });
+    }
+  }, [hydrated, phase, names, secrets, current, passTo, passNext, guesses, lastGuess, lastWasFinalChance]);
+
+  const abandonGame = () => {
+    clearSession(SESSION_KEYS.passPlay);
+    setSecrets(['', '']);
+    setGuesses([]);
+    setWinner(null);
+    setSecretInput('');
+    setGuessInput('');
+    setLastGuess(null);
+    setPhase('names');
+  };
 
   const opponent = (p: PlayerIndex): PlayerIndex => (p === 0 ? 1 : 0);
   const guessCount = (p: PlayerIndex) =>
@@ -221,6 +317,12 @@ export default function PassAndPlayPage() {
           <Button onClick={acceptPass} className="w-full text-xl">
             I&apos;m {names[passTo]} — continue
           </Button>
+          <button
+            onClick={abandonGame}
+            className="mt-4 text-xs font-bold text-slate-500 hover:text-red-400 underline underline-offset-4"
+          >
+            Abandon game
+          </button>
         </motion.div>
       </div>
     );
@@ -377,6 +479,12 @@ export default function PassAndPlayPage() {
                 >
                   View match history{guesses.length > 0 ? ` (${guesses.length})` : ''} ↓
                 </a>
+                <button
+                  onClick={abandonGame}
+                  className="mt-3 text-xs font-bold text-slate-500 hover:text-red-400 underline underline-offset-4"
+                >
+                  Abandon game
+                </button>
               </motion.div>
             )}
 

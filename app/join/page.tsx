@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/Button';
 import { supabase } from '@/lib/supabase/client';
+import { loadOnlineSession, saveOnlineSession } from '@/lib/game/persistence';
 import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 
@@ -28,6 +29,13 @@ export default function JoinGame() {
     try {
       const code = roomCode.trim().toUpperCase();
 
+      // Already in this room on this browser? Resume instead of joining twice.
+      const saved = loadOnlineSession();
+      if (saved && saved.roomCode === code) {
+        router.push(`/game/${code}`);
+        return;
+      }
+
       // Check if room exists
       const { data: roomData, error: roomError } = await supabase
         .from('rooms')
@@ -44,35 +52,55 @@ export default function JoinGame() {
         throw new Error('This game has already started or finished.');
       }
 
-      // Check player count (should be exactly 1 if waiting for opponent)
-      const { count, error: countError } = await supabase
-        .from('players')
-        .select('*', { count: 'exact', head: true })
-        .eq('room_id', roomData.id);
+      const playerCount: 2 | 3 = roomData.player_count === 3 ? 3 : 2;
 
-      if (countError) throw countError;
-      
-      if (count && count >= 2) {
-        throw new Error('Room is full.');
+      // Join with the next free seat. Retry once if someone grabbed the
+      // same seat at the same moment (unique index on room+seat).
+      let playerData: { id: string } | null = null;
+      for (let attempt = 0; attempt < 2 && !playerData; attempt++) {
+        const { count, error: countError } = await supabase
+          .from('players')
+          .select('*', { count: 'exact', head: true })
+          .eq('room_id', roomData.id);
+
+        if (countError) throw countError;
+        const joined = count ?? 0;
+        if (joined >= playerCount) {
+          throw new Error('Room is full.');
+        }
+
+        const { data, error: playerError } = await supabase
+          .from('players')
+          .insert([{ room_id: roomData.id, name: name.trim(), seat: joined }])
+          .select()
+          .single();
+
+        if (!playerError) {
+          playerData = data;
+          // Last player in? Move everyone to secret-choosing.
+          if (joined + 1 >= playerCount) {
+            await supabase
+              .from('rooms')
+              .update({ status: 'choosing_secret' })
+              .eq('id', roomData.id);
+          }
+        } else if (attempt === 1) {
+          throw playerError;
+        }
       }
 
-      // Join room by creating player
-      const { data: playerData, error: playerError } = await supabase
-        .from('players')
-        .insert([{ room_id: roomData.id, name: name.trim() }])
-        .select()
-        .single();
+      if (!playerData) {
+        throw new Error('Failed to join game. Please try again.');
+      }
 
-      if (playerError) throw playerError;
-
-      // Transition room state to choosing_secret
-      await supabase
-        .from('rooms')
-        .update({ status: 'choosing_secret' })
-        .eq('id', roomData.id);
-
-      // Save player ID
-      localStorage.setItem(`gnp_player_${code}`, playerData.id);
+      // Persist the session in this browser only, so a reload or lost
+      // connection can re-enter the same match.
+      saveOnlineSession({
+        roomCode: code,
+        playerId: playerData.id,
+        playerName: name.trim(),
+        playerCount,
+      });
 
       // Navigate to game room
       router.push(`/game/${code}`);
@@ -100,7 +128,7 @@ export default function JoinGame() {
       >
         <div className="text-center mb-8">
           <h1 className="text-3xl font-black text-white mb-2">JOIN GAME</h1>
-          <p className="text-slate-400">Enter a room code to challenge your opponent.</p>
+          <p className="text-slate-400">Enter a room code to join the match.</p>
         </div>
 
         <form onSubmit={handleJoin} className="space-y-6">

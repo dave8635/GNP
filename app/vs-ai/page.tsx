@@ -8,6 +8,15 @@ import { GuessHistory } from '@/components/game/GuessHistory';
 import { validateGuess, isValidSecret } from '@/lib/game/validation';
 import { generateSecret, calculateClues, generateGuess } from '@/lib/game/ai';
 import { decideGuessOutcome } from '@/lib/game/outcome';
+import {
+  SESSION_KEYS,
+  saveSession,
+  loadSession,
+  clearSession,
+  isRecord,
+  isSavedGuessList,
+  isSecretString,
+} from '@/lib/game/persistence';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Loader2, Play, Home, RotateCcw, Brain, Dices } from 'lucide-react';
 import Link from 'next/link';
@@ -15,6 +24,27 @@ import { cn } from '@/components/ui/Button';
 
 type GameStatus = 'setup' | 'choosing_secret' | 'playing' | 'game_over';
 type Difficulty = 'easy' | 'hard';
+
+interface VsAiSnapshot {
+  difficulty: Difficulty;
+  gameStatus: 'choosing_secret' | 'playing';
+  playerSecret: string;
+  aiSecret: string;
+  guesses: any[];
+  isPlayerTurn: boolean;
+}
+
+function isVsAiSnapshot(data: unknown): data is VsAiSnapshot {
+  if (!isRecord(data)) return false;
+  if (data.difficulty !== 'easy' && data.difficulty !== 'hard') return false;
+  if (data.gameStatus !== 'choosing_secret' && data.gameStatus !== 'playing') return false;
+  if (!isSavedGuessList(data.guesses)) return false;
+  if (typeof data.isPlayerTurn !== 'boolean') return false;
+  if (data.gameStatus === 'playing') {
+    return isSecretString(data.playerSecret) && isSecretString(data.aiSecret);
+  }
+  return true;
+}
 
 export default function VsAiPage() {
   const [gameStatus, setGameStatus] = React.useState<GameStatus>('setup');
@@ -33,6 +63,7 @@ export default function VsAiPage() {
   const [guessInput, setGuessInput] = React.useState('');
   
   const [errorMsg, setErrorMsg] = React.useState('');
+  const [hydrated, setHydrated] = React.useState(false);
 
   // Setup Phase: Choose Difficulty
   const startChoosingSecret = (diff: Difficulty) => {
@@ -51,6 +82,44 @@ export default function VsAiPage() {
     setAiSecret(generateSecret());
     setGameStatus('playing');
     setIsPlayerTurn(Math.random() > 0.5); // Randomly decide who goes first
+  };
+
+  // Restore a saved game from this browser (reload / interruption).
+  /* eslint-disable react-hooks/set-state-in-effect -- hydrating state from localStorage on mount */
+  React.useEffect(() => {
+    const saved = loadSession(SESSION_KEYS.vsAi, isVsAiSnapshot);
+    if (saved) {
+      setDifficulty(saved.difficulty);
+      setPlayerSecret(saved.playerSecret);
+      setAiSecret(saved.aiSecret);
+      setGuesses(saved.guesses);
+      setIsPlayerTurn(saved.isPlayerTurn);
+      setGameStatus(saved.gameStatus);
+    }
+    setHydrated(true);
+  }, []);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  // Persist progress in this browser only; clear on setup/game over.
+  React.useEffect(() => {
+    if (!hydrated) return;
+    if (gameStatus === 'choosing_secret' || gameStatus === 'playing') {
+      saveSession<VsAiSnapshot>(SESSION_KEYS.vsAi, {
+        difficulty,
+        gameStatus,
+        playerSecret,
+        aiSecret,
+        guesses,
+        isPlayerTurn,
+      });
+    } else {
+      clearSession(SESSION_KEYS.vsAi);
+    }
+  }, [hydrated, difficulty, gameStatus, playerSecret, aiSecret, guesses, isPlayerTurn]);
+
+  const abandonGame = () => {
+    clearSession(SESSION_KEYS.vsAi);
+    handleRematch();
   };
 
   // Handle AI turn
@@ -315,6 +384,12 @@ export default function VsAiPage() {
                 >
                   View match history{guesses.length > 0 ? ` (${guesses.length})` : ''} ↓
                 </a>
+                <button
+                  onClick={abandonGame}
+                  className="mt-3 text-xs font-bold text-slate-500 hover:text-red-400 underline underline-offset-4"
+                >
+                  Abandon game
+                </button>
               </motion.div>
             )}
 

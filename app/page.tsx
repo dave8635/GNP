@@ -4,9 +4,94 @@ import * as React from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/Button';
+import { supabase } from '@/lib/supabase/client';
+import {
+  SESSION_KEYS,
+  loadSession,
+  clearSession,
+  loadOnlineSession,
+  clearOnlineSession,
+  isRecord,
+  OnlineSession,
+} from '@/lib/game/persistence';
+import { Play, Trash2 } from 'lucide-react';
+
+interface ResumeEntry {
+  kind: 'online' | 'vsAi' | 'passPlay';
+  title: string;
+  detail: string;
+  href: string;
+}
 
 export default function Home() {
   const [demoState, setDemoState] = React.useState(0);
+  const [resumeEntries, setResumeEntries] = React.useState<ResumeEntry[]>([]);
+
+  // Saved sessions live only in this browser's localStorage.
+  /* eslint-disable react-hooks/set-state-in-effect -- hydrating state from localStorage on mount */
+  React.useEffect(() => {
+    const entries: ResumeEntry[] = [];
+
+    const vsAi = loadSession(SESSION_KEYS.vsAi, (d): d is Record<string, unknown> =>
+      isRecord(d) && (d.gameStatus === 'playing' || d.gameStatus === 'choosing_secret')
+    );
+    if (vsAi) {
+      const count = Array.isArray(vsAi.guesses) ? vsAi.guesses.length : 0;
+      entries.push({
+        kind: 'vsAi',
+        title: 'Resume vs AI',
+        detail: `${vsAi.difficulty === 'hard' ? 'Smart' : 'Random'} AI · ${count} guesses so far`,
+        href: '/vs-ai',
+      });
+    }
+
+    const passPlay = loadSession(SESSION_KEYS.passPlay, (d): d is Record<string, unknown> =>
+      isRecord(d) && typeof d.phase === 'string' && d.phase !== 'names' && d.phase !== 'game_over'
+    );
+    if (passPlay) {
+      const names = Array.isArray(passPlay.names) ? passPlay.names : [];
+      const count = Array.isArray(passPlay.guesses) ? passPlay.guesses.length : 0;
+      entries.push({
+        kind: 'passPlay',
+        title: 'Resume Pass & Play',
+        detail: `${names.join(' vs ')} · ${count} guesses so far`,
+        href: '/pass-and-play',
+      });
+    }
+
+    setResumeEntries(entries);
+
+    // Online session: verify the room still exists and isn't finished.
+    // A network failure keeps the card — resume can retry in the room.
+    const online: OnlineSession | null = loadOnlineSession();
+    if (online) {
+      const entry: ResumeEntry = {
+        kind: 'online',
+        title: `Resume online game ${online.roomCode}`,
+        detail: `${online.playerCount}-player${online.playerCount === 3 ? ' triangle 🔺' : ''} · playing as ${online.playerName}`,
+        href: `/game/${online.roomCode}`,
+      };
+      setResumeEntries(prev => [entry, ...prev]);
+      supabase
+        .from('rooms')
+        .select('status')
+        .eq('room_code', online.roomCode)
+        .single()
+        .then(({ data, error }) => {
+          if ((error as { code?: string } | null)?.code === 'PGRST116' || data?.status === 'game_over') {
+            clearOnlineSession(online.roomCode);
+            setResumeEntries(prev => prev.filter(e => e.kind !== 'online'));
+          }
+        });
+    }
+  }, []);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  const discardResume = (kind: ResumeEntry['kind']) => {
+    if (kind === 'online') clearOnlineSession();
+    else clearSession(SESSION_KEYS[kind]);
+    setResumeEntries(prev => prev.filter(e => e.kind !== kind));
+  };
 
   React.useEffect(() => {
     const interval = setInterval(() => {
@@ -46,6 +131,40 @@ export default function Home() {
             Pick a secret number. Read the clues. Crack your opponent before they crack you.
           </p>
         </motion.div>
+
+        {/* Resume saved games (this browser only) */}
+        {resumeEntries.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.15 }}
+            className="w-full max-w-2xl flex flex-col gap-3 mb-10"
+          >
+            {resumeEntries.map(entry => (
+              <div
+                key={entry.kind}
+                className="flex items-center gap-3 bg-emerald-950/40 border border-emerald-500/40 rounded-2xl px-5 py-4 text-left"
+              >
+                <div className="flex-1 min-w-0">
+                  <p className="font-black text-white truncate">{entry.title}</p>
+                  <p className="text-sm text-slate-400 truncate">{entry.detail}</p>
+                </div>
+                <Link href={entry.href}>
+                  <Button size="sm" className="gap-1">
+                    <Play className="w-4 h-4" /> RESUME
+                  </Button>
+                </Link>
+                <button
+                  onClick={() => discardResume(entry.kind)}
+                  aria-label={`Discard ${entry.title}`}
+                  className="p-2 text-slate-500 hover:text-red-400"
+                >
+                  <Trash2 className="w-5 h-5" />
+                </button>
+              </div>
+            ))}
+          </motion.div>
+        )}
 
         {/* Action Buttons */}
         <motion.div 

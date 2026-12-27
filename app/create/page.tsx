@@ -5,12 +5,15 @@ import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/Button';
 import { supabase } from '@/lib/supabase/client';
+import { saveOnlineSession } from '@/lib/game/persistence';
+import { cn } from '@/components/ui/Button';
 import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 
 export default function CreateGame() {
   const router = useRouter();
   const [name, setName] = React.useState('');
+  const [playerCount, setPlayerCount] = React.useState<2 | 3>(2);
   const [isLoading, setIsLoading] = React.useState(false);
   const [error, setError] = React.useState('');
 
@@ -31,7 +34,7 @@ export default function CreateGame() {
       // Create room
       const { data: roomData, error: roomError } = await supabase
         .from('rooms')
-        .insert([{ room_code: roomCode, status: 'waiting_for_opponent' }])
+        .insert([{ room_code: roomCode, status: 'waiting_for_opponent', player_count: playerCount }])
         .select()
         .single();
 
@@ -40,14 +43,20 @@ export default function CreateGame() {
       // Create player
       const { data: playerData, error: playerError } = await supabase
         .from('players')
-        .insert([{ room_id: roomData.id, name: name.trim() }])
+        .insert([{ room_id: roomData.id, name: name.trim(), seat: 0 }])
         .select()
         .single();
 
       if (playerError) throw playerError;
 
-      // Save player ID to local storage so the game page knows who we are
-      localStorage.setItem(`gnp_player_${roomCode}`, playerData.id);
+      // Persist the session in this browser only, so a reload or lost
+      // connection can re-enter the same match.
+      saveOnlineSession({
+        roomCode,
+        playerId: playerData.id,
+        playerName: name.trim(),
+        playerCount,
+      });
 
       // Navigate to game room
       router.push(`/game/${roomCode}`);
@@ -75,7 +84,7 @@ export default function CreateGame() {
       >
         <div className="text-center mb-8">
           <h1 className="text-3xl font-black text-white mb-2">CREATE GAME</h1>
-          <p className="text-slate-400">Set up a new match and invite an opponent.</p>
+          <p className="text-slate-400">Set up a new match and invite your opponents.</p>
         </div>
 
         <form onSubmit={handleCreate} className="space-y-6">
@@ -90,6 +99,40 @@ export default function CreateGame() {
               maxLength={15}
               autoFocus
             />
+          </div>
+
+          <div>
+            <label className="block text-sm font-bold text-slate-300 mb-2">PLAYERS</label>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setPlayerCount(2)}
+                className={cn(
+                  'rounded-xl border-2 px-4 py-3 text-left transition-colors',
+                  playerCount === 2
+                    ? 'border-emerald-500 bg-emerald-500/10'
+                    : 'border-slate-800 bg-slate-950 hover:border-slate-600'
+                )}
+              >
+                <span className="block font-black text-white">2 PLAYERS</span>
+                <span className="block text-xs text-slate-400 mt-1">Classic head-to-head.</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPlayerCount(3)}
+                className={cn(
+                  'rounded-xl border-2 px-4 py-3 text-left transition-colors',
+                  playerCount === 3
+                    ? 'border-amber-500 bg-amber-500/10'
+                    : 'border-slate-800 bg-slate-950 hover:border-slate-600'
+                )}
+              >
+                <span className="block font-black text-white">3 PLAYERS 🔺</span>
+                <span className="block text-xs text-slate-400 mt-1">
+                  Triangle: A guesses B, B guesses C, C guesses A.
+                </span>
+              </button>
+            </div>
           </div>
 
           {error && (

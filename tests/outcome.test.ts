@@ -79,3 +79,101 @@ describe('Equal-guesses outcome rule', () => {
     ).toBe('final_guess');
   });
 });
+
+import { decideMultiGuessOutcome, targetSeat } from '../lib/game/outcome';
+
+describe('Three-player triangular outcome rule', () => {
+  const p = (id: string, guessCount: number, cracked = false) => ({
+    id,
+    guessCount,
+    cracked,
+  });
+
+  it('triangle targets rotate A->B, B->C, C->A', () => {
+    expect(targetSeat(0, 3)).toBe(1);
+    expect(targetSeat(1, 3)).toBe(2);
+    expect(targetSeat(2, 3)).toBe(0);
+  });
+
+  it('nobody cracked: turn passes in rotation', () => {
+    const out = decideMultiGuessOutcome([p('A', 2), p('B', 2), p('C', 1)], 'B');
+    expect(out.status).toBe('continue');
+    expect(out.nextPlayerId).toBe('C');
+  });
+
+  it('A cracks first in a round: B and C each get a final guess', () => {
+    // A cracks on guess 6; B and C have only had 5.
+    const out = decideMultiGuessOutcome(
+      [p('A', 6, true), p('B', 5), p('C', 5)],
+      'A'
+    );
+    expect(out.status).toBe('final_guesses');
+    expect(out.finalGuessPlayerIds).toEqual(['B', 'C']);
+    expect(out.nextPlayerId).toBe('B');
+  });
+
+  it('B cracks: only C gets a final guess (A already had equal count)', () => {
+    const out = decideMultiGuessOutcome(
+      [p('A', 6), p('B', 6, true), p('C', 5)],
+      'B'
+    );
+    expect(out.status).toBe('final_guesses');
+    expect(out.finalGuessPlayerIds).toEqual(['C']);
+    expect(out.nextPlayerId).toBe('C');
+  });
+
+  it('C cracks at equal counts: game ends immediately, C wins', () => {
+    const out = decideMultiGuessOutcome(
+      [p('A', 6), p('B', 6), p('C', 6, true)],
+      'C'
+    );
+    expect(out.status).toBe('game_over');
+    expect(out.winnerIds).toEqual(['C']);
+    expect(out.nextPlayerId).toBeNull();
+  });
+
+  it('A cracks, B misses final, C still owed a final guess', () => {
+    const out = decideMultiGuessOutcome(
+      [p('A', 6, true), p('B', 6), p('C', 5)],
+      'B'
+    );
+    expect(out.status).toBe('final_guesses');
+    expect(out.finalGuessPlayerIds).toEqual(['C']);
+  });
+
+  it('A and C both crack in 6, B misses: A and C draw', () => {
+    const out = decideMultiGuessOutcome(
+      [p('A', 6, true), p('B', 6), p('C', 6, true)],
+      'C'
+    );
+    expect(out.status).toBe('game_over');
+    expect(out.winnerIds).toEqual(['A', 'C']);
+  });
+
+  it('all three crack in the same number of guesses: three-way draw', () => {
+    const out = decideMultiGuessOutcome(
+      [p('A', 4, true), p('B', 4, true), p('C', 4, true)],
+      'C'
+    );
+    expect(out.status).toBe('game_over');
+    expect(out.winnerIds).toEqual(['A', 'B', 'C']);
+  });
+
+  it('final guesses both miss: first cracker wins alone', () => {
+    const out = decideMultiGuessOutcome(
+      [p('A', 6, true), p('B', 6), p('C', 6)],
+      'C'
+    );
+    expect(out.status).toBe('game_over');
+    expect(out.winnerIds).toEqual(['A']);
+  });
+
+  it('two-player equivalence: first cracker waits, draw on equal crack', () => {
+    expect(
+      decideMultiGuessOutcome([p('A', 6, true), p('B', 5)], 'A').status
+    ).toBe('final_guesses');
+    const draw = decideMultiGuessOutcome([p('A', 6, true), p('B', 6, true)], 'B');
+    expect(draw.status).toBe('game_over');
+    expect(draw.winnerIds).toEqual(['A', 'B']);
+  });
+});

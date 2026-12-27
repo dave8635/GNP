@@ -14,6 +14,8 @@ import {
   saveOnlineSession,
   clearOnlineSession,
 } from '@/lib/game/persistence';
+import { recordMatch, headToHeadLines } from '@/lib/game/history';
+import { RecordLines } from '@/components/game/HeadToHead';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Copy, Check, Loader2, Play, Home, RotateCcw, WifiOff } from 'lucide-react';
 import Link from 'next/link';
@@ -65,6 +67,7 @@ export default function GameRoom() {
   const [isGuessing, setIsGuessing] = React.useState(false);
   const [connectionLost, setConnectionLost] = React.useState(false);
 
+  const [recordLines, setRecordLines] = React.useState<string[]>([]);
   const [copied, setCopied] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState('');
 
@@ -292,6 +295,58 @@ export default function GameRoom() {
       supabase.removeChannel(guessSub);
     };
   }, [roomId, myPlayerId]);
+
+  // Record the finished game in this browser's local head-to-head
+  // history. The match id (room + rematch count) dedupes reloads,
+  // resumes, and realtime re-renders.
+  React.useEffect(() => {
+    if (roomStatus !== 'game_over' || !roomId || !myPlayerId) return;
+    const me = players.find(p => p.id === myPlayerId);
+    if (!me || players.length !== playerCount) return;
+    const winnerSet = new Set(
+      winnerIds.length > 0 ? winnerIds : winnerId ? [winnerId] : []
+    );
+    if (winnerSet.size === 0) return;
+    // Wait until the winners' cracking guesses have loaded so guess
+    // counts are complete.
+    const winnersLoaded = [...winnerSet].every(id =>
+      guesses.some(g => g.player_id === id && g.position_score === 4)
+    );
+    if (!winnersLoaded) return;
+
+    const outcome = !winnerSet.has(myPlayerId)
+      ? ('loss' as const)
+      : winnerSet.size > 1
+        ? ('draw' as const)
+        : ('win' as const);
+    const opponents = sortPlayers(players).filter(p => p.id !== myPlayerId);
+    const { matches } = recordMatch({
+      id: `online:${roomId}:${rematchCount}`,
+      playedAt: Date.now(),
+      mode: 'online',
+      localPlayerName: me.name,
+      opponents: opponents.map(p => ({
+        name: p.name,
+        outcome,
+        myGuesses: guesses.filter(g => g.player_id === myPlayerId).length,
+        opponentGuesses: guesses.filter(g => g.player_id === p.id).length,
+      })),
+    });
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing scoreboard with localStorage record
+    setRecordLines(
+      headToHeadLines(matches, me.name, opponents.map(p => p.name))
+    );
+  }, [
+    roomStatus,
+    roomId,
+    rematchCount,
+    myPlayerId,
+    players,
+    playerCount,
+    winnerId,
+    winnerIds,
+    guesses,
+  ]);
 
   const copyCode = () => {
     navigator.clipboard.writeText(roomCode);
@@ -812,6 +867,7 @@ export default function GameRoom() {
                   })}
                 </div>
 
+                <RecordLines lines={recordLines} />
                 {isMultiPlayer && (
                   <p className="text-sm text-slate-400 mb-4">
                     🔀 Rematch shuffles targets — everyone guesses someone new.

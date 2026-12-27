@@ -20,6 +20,8 @@ import {
   isSavedGuessList,
   isSecretString,
 } from '@/lib/game/persistence';
+import { recordMatch, headToHeadLines, newMatchId } from '@/lib/game/history';
+import { RecordLines } from '@/components/game/HeadToHead';
 
 type Phase =
   | 'names'
@@ -32,6 +34,7 @@ type Phase =
 type PlayerIndex = 0 | 1;
 
 interface PassPlaySnapshot {
+  matchId?: string;
   phase: Exclude<Phase, 'names' | 'game_over'>;
   names: [string, string];
   secrets: [string, string];
@@ -49,6 +52,7 @@ function isPlayerIndex(v: unknown): v is PlayerIndex {
 
 function isPassPlaySnapshot(data: unknown): data is PassPlaySnapshot {
   if (!isRecord(data)) return false;
+  if (data.matchId !== undefined && typeof data.matchId !== 'string') return false;
   if (!['secret', 'pass', 'playing', 'guess_result'].includes(data.phase as string)) return false;
   if (!Array.isArray(data.names) || data.names.length !== 2 ||
       !data.names.every(n => typeof n === 'string')) return false;
@@ -86,6 +90,8 @@ export default function PassAndPlayPage() {
   const [lastGuess, setLastGuess] = React.useState<GuessRecord | null>(null);
   const [lastWasFinalChance, setLastWasFinalChance] = React.useState(false);
   const [hydrated, setHydrated] = React.useState(false);
+  const [matchId, setMatchId] = React.useState<string | null>(null);
+  const [recordLines, setRecordLines] = React.useState<string[]>([]);
 
   // Restore a saved game from this browser (reload / interruption).
   // A restored 'pass' phase keeps secrets hidden behind the handoff.
@@ -93,6 +99,7 @@ export default function PassAndPlayPage() {
   React.useEffect(() => {
     const saved = loadSession(SESSION_KEYS.passPlay, isPassPlaySnapshot);
     if (saved) {
+      setMatchId(saved.matchId ?? newMatchId('pass_play'));
       setNames(saved.names);
       setNameInputs([...saved.names]);
       setSecrets(saved.secrets);
@@ -115,6 +122,7 @@ export default function PassAndPlayPage() {
       clearSession(SESSION_KEYS.passPlay);
     } else {
       saveSession<PassPlaySnapshot>(SESSION_KEYS.passPlay, {
+        matchId: matchId ?? undefined,
         phase,
         names,
         secrets,
@@ -126,9 +134,34 @@ export default function PassAndPlayPage() {
         lastWasFinalChance,
       });
     }
-  }, [hydrated, phase, names, secrets, current, passTo, passNext, guesses, lastGuess, lastWasFinalChance]);
+  }, [hydrated, matchId, phase, names, secrets, current, passTo, passNext, guesses, lastGuess, lastWasFinalChance]);
+
+  // Record the finished match between the two named players in this
+  // browser's local head-to-head history (Player 1's perspective);
+  // the match id dedupes reloads and re-renders.
+  React.useEffect(() => {
+    if (phase !== 'game_over' || winner === null || !matchId) return;
+    const { matches } = recordMatch({
+      id: matchId,
+      playedAt: Date.now(),
+      mode: 'pass_play',
+      localPlayerName: names[0],
+      opponents: [
+        {
+          name: names[1],
+          outcome: winner === 'draw' ? 'draw' : winner === 0 ? 'win' : 'loss',
+          myGuesses: guesses.filter(g => g.player_id === 'p1').length,
+          opponentGuesses: guesses.filter(g => g.player_id === 'p2').length,
+        },
+      ],
+    });
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing scoreboard with localStorage record
+    setRecordLines(headToHeadLines(matches, names[0], [names[1]]));
+  }, [phase, winner, matchId, names, guesses]);
 
   const abandonGame = () => {
+    setMatchId(null);
+    setRecordLines([]);
     clearSession(SESSION_KEYS.passPlay);
     setSecrets(['', '']);
     setGuesses([]);
@@ -151,6 +184,8 @@ export default function PassAndPlayPage() {
     phase === 'pass' ? passTo : phase === 'guess_result' ? current : current;
 
   const startSecrets = () => {
+    setMatchId(newMatchId('pass_play'));
+    setRecordLines([]);
     setNames([
       nameInputs[0].trim() || 'Player 1',
       nameInputs[1].trim() || 'Player 2',
@@ -252,6 +287,8 @@ export default function PassAndPlayPage() {
   };
 
   const rematch = () => {
+    setMatchId(newMatchId('pass_play'));
+    setRecordLines([]);
     setSecrets(['', '']);
     setGuesses([]);
     setWinner(null);
@@ -537,6 +574,7 @@ export default function PassAndPlayPage() {
                   ))}
                 </div>
 
+                <RecordLines lines={recordLines} />
                 <div className="flex flex-col sm:flex-row gap-4 w-full max-w-sm">
                   <Button onClick={rematch} className="flex-1 text-lg gap-2">
                     <RotateCcw className="w-5 h-5" /> REMATCH

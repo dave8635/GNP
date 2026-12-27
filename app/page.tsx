@@ -15,6 +15,7 @@ import {
   OnlineSession,
 } from '@/lib/game/persistence';
 import { Play, Trash2 } from 'lucide-react';
+import { HeadToHeadSection } from '@/components/game/HeadToHead';
 
 interface ResumeEntry {
   kind: 'online' | 'vsAi' | 'passPlay';
@@ -194,6 +195,9 @@ export default function Home() {
             </Button>
           </Link>
         </motion.div>
+
+        {/* Local head-to-head record (this browser only) */}
+        <HeadToHeadSection />
 
         {/* Animated Example */}
         <motion.div 

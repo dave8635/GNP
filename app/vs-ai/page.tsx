@@ -17,6 +17,8 @@ import {
   isSavedGuessList,
   isSecretString,
 } from '@/lib/game/persistence';
+import { recordMatch, headToHeadLines, newMatchId } from '@/lib/game/history';
+import { RecordLines } from '@/components/game/HeadToHead';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Loader2, Play, Home, RotateCcw, Brain, Dices } from 'lucide-react';
 import Link from 'next/link';
@@ -26,6 +28,7 @@ type GameStatus = 'setup' | 'choosing_secret' | 'playing' | 'game_over';
 type Difficulty = 'easy' | 'hard';
 
 interface VsAiSnapshot {
+  matchId?: string;
   difficulty: Difficulty;
   gameStatus: 'choosing_secret' | 'playing';
   playerSecret: string;
@@ -36,6 +39,7 @@ interface VsAiSnapshot {
 
 function isVsAiSnapshot(data: unknown): data is VsAiSnapshot {
   if (!isRecord(data)) return false;
+  if (data.matchId !== undefined && typeof data.matchId !== 'string') return false;
   if (data.difficulty !== 'easy' && data.difficulty !== 'hard') return false;
   if (data.gameStatus !== 'choosing_secret' && data.gameStatus !== 'playing') return false;
   if (!isSavedGuessList(data.guesses)) return false;
@@ -64,10 +68,14 @@ export default function VsAiPage() {
   
   const [errorMsg, setErrorMsg] = React.useState('');
   const [hydrated, setHydrated] = React.useState(false);
+  const [matchId, setMatchId] = React.useState<string | null>(null);
+  const [recordLines, setRecordLines] = React.useState<string[]>([]);
 
   // Setup Phase: Choose Difficulty
   const startChoosingSecret = (diff: Difficulty) => {
     setDifficulty(diff);
+    setMatchId(newMatchId('vs_ai'));
+    setRecordLines([]);
     setGameStatus('choosing_secret');
   };
 
@@ -89,6 +97,7 @@ export default function VsAiPage() {
   React.useEffect(() => {
     const saved = loadSession(SESSION_KEYS.vsAi, isVsAiSnapshot);
     if (saved) {
+      setMatchId(saved.matchId ?? newMatchId('vs_ai'));
       setDifficulty(saved.difficulty);
       setPlayerSecret(saved.playerSecret);
       setAiSecret(saved.aiSecret);
@@ -105,6 +114,7 @@ export default function VsAiPage() {
     if (!hydrated) return;
     if (gameStatus === 'choosing_secret' || gameStatus === 'playing') {
       saveSession<VsAiSnapshot>(SESSION_KEYS.vsAi, {
+        matchId: matchId ?? undefined,
         difficulty,
         gameStatus,
         playerSecret,
@@ -115,7 +125,30 @@ export default function VsAiPage() {
     } else {
       clearSession(SESSION_KEYS.vsAi);
     }
-  }, [hydrated, difficulty, gameStatus, playerSecret, aiSecret, guesses, isPlayerTurn]);
+  }, [hydrated, matchId, difficulty, gameStatus, playerSecret, aiSecret, guesses, isPlayerTurn]);
+
+  // Record the finished game in this browser's local head-to-head
+  // history; the match id dedupes reloads and re-renders.
+  React.useEffect(() => {
+    if (gameStatus !== 'game_over' || !winnerId || !matchId) return;
+    const { matches } = recordMatch({
+      id: matchId,
+      playedAt: Date.now(),
+      mode: 'vs_ai',
+      localPlayerName: 'You',
+      opponents: [
+        {
+          name: 'AI',
+          outcome:
+            winnerId === 'player' ? 'win' : winnerId === 'draw' ? 'draw' : 'loss',
+          myGuesses: guesses.filter(g => g.isMine).length,
+          opponentGuesses: guesses.filter(g => !g.isMine).length,
+        },
+      ],
+    });
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing scoreboard with localStorage record
+    setRecordLines(headToHeadLines(matches, 'You', ['AI']));
+  }, [gameStatus, winnerId, matchId, guesses]);
 
   const abandonGame = () => {
     clearSession(SESSION_KEYS.vsAi);
@@ -228,6 +261,8 @@ export default function VsAiPage() {
   };
 
   const handleRematch = () => {
+    setMatchId(null);
+    setRecordLines([]);
     setGameStatus('setup');
     setGuesses([]);
     setSecretInput('');
@@ -447,6 +482,7 @@ export default function VsAiPage() {
                   </div>
                 </div>
 
+                <RecordLines lines={recordLines} />
                 <div className="flex flex-col sm:flex-row gap-4 w-full max-w-sm">
                   <Button onClick={handleRematch} className="flex-1 text-lg gap-2">
                     <RotateCcw className="w-5 h-5" /> PLAY AGAIN

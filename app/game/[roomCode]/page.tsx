@@ -50,6 +50,8 @@ export default function GameRoom() {
   const [currentTurnId, setCurrentTurnId] = React.useState<string | null>(null);
   const [winnerId, setWinnerId] = React.useState<string | null>(null);
   const [winnerIds, setWinnerIds] = React.useState<string[]>([]);
+  const [rematchCount, setRematchCount] = React.useState(0);
+  const [isRematching, setIsRematching] = React.useState(false);
 
   const [players, setPlayers] = React.useState<Player[]>([]);
   const [guesses, setGuesses] = React.useState<GuessRecord[]>([]);
@@ -141,6 +143,7 @@ export default function GameRoom() {
       setCurrentTurnId(room.current_turn_id);
       setWinnerId(room.winner_id);
       setWinnerIds(room.winner_ids ?? (room.winner_id ? [room.winner_id] : []));
+      setRematchCount(room.rematch_count ?? 0);
       setPlayers(playersData as Player[]);
 
       // Refresh the browser-only resume session.
@@ -226,6 +229,7 @@ export default function GameRoom() {
           setWinnerIds(
             newRoom.winner_ids ?? (newRoom.winner_id ? [newRoom.winner_id] : [])
           );
+          setRematchCount(newRoom.rematch_count ?? 0);
           if (Number.isInteger(newRoom.player_count) && newRoom.player_count >= 2) {
             setPlayerCount(Math.min(newRoom.player_count, MAX_PLAYERS));
           }
@@ -359,20 +363,28 @@ export default function GameRoom() {
   };
 
   const handleRematch = async () => {
-    await supabase
-      .from('rooms')
-      .update({
-        status: 'choosing_secret',
-        winner_id: null,
-        winner_ids: [],
-        current_turn_id: null,
-      })
-      .eq('id', roomId);
-    await supabase.from('guesses').delete().eq('room_id', roomId);
-    await supabase.from('player_secrets').delete().eq('room_id', roomId);
-    await supabase.from('players').update({ is_ready: false }).eq('room_id', roomId);
-    setGuesses([]);
-    setSecrets([]);
+    if (isRematching) return;
+    setIsRematching(true);
+    setErrorMsg('');
+    try {
+      // Atomic RPC: resets the room and, for 3+ players, shuffles the
+      // rotation so everyone gets a new target. Safe if another player
+      // tapped rematch first -- the second call is a no-op.
+      const { error } = await supabase.rpc('rematch_room', {
+        p_room_id: roomId,
+        p_player_id: myPlayerId,
+      });
+      if (error) throw error;
+      setGuesses([]);
+      setSecrets([]);
+      setSecretInput('');
+      setGuessInput('');
+      if (myPlayerId) await fetchState(myPlayerId, false);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to start rematch.');
+    } finally {
+      setIsRematching(false);
+    }
   };
 
   if (isLoading) {
@@ -467,6 +479,11 @@ export default function GameRoom() {
               ? `You'll guess ${targetPlayer.name}'s secret. ${hunterPlayer.name} will guess yours.`
               : 'Keep it hidden. Your opponent is coming for it.'}
           </p>
+          {isMultiPlayer && rematchCount > 0 && (
+            <p className="inline-block text-sm font-bold text-amber-300 bg-amber-950/40 border border-amber-500/50 rounded-full px-4 py-1 mb-6">
+              🔀 Targets shuffled for the rematch!
+            </p>
+          )}
 
           {isMultiPlayer && (
             <div className="flex justify-center gap-2 mb-8 flex-wrap">
@@ -795,9 +812,19 @@ export default function GameRoom() {
                   })}
                 </div>
 
+                {isMultiPlayer && (
+                  <p className="text-sm text-slate-400 mb-4">
+                    🔀 Rematch shuffles targets — everyone guesses someone new.
+                  </p>
+                )}
+                {errorMsg && (
+                  <div className="w-full max-w-sm text-red-400 text-sm font-medium bg-red-950/30 border border-red-900/50 rounded-lg p-3 mb-4">
+                    {errorMsg}
+                  </div>
+                )}
                 <div className="flex flex-col sm:flex-row gap-4 w-full max-w-sm">
-                  <Button onClick={handleRematch} className="flex-1 text-lg gap-2">
-                    <RotateCcw className="w-5 h-5" /> PLAY AGAIN
+                  <Button onClick={handleRematch} disabled={isRematching} className="flex-1 text-lg gap-2">
+                    <RotateCcw className="w-5 h-5" /> {isRematching ? 'SHUFFLING…' : 'PLAY AGAIN'}
                   </Button>
                   <Link href="/" className="flex-1">
                     <Button variant="secondary" className="w-full text-lg gap-2">

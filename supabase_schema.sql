@@ -7,6 +7,7 @@ CREATE TABLE public.rooms (
   current_turn_id uuid,
   winner_id uuid, -- single winner; NULL on a draw (see winner_ids)
   winner_ids uuid[] NOT NULL DEFAULT ARRAY[]::uuid[], -- all winners; >1 means draw
+  rematch_count integer NOT NULL DEFAULT 0, -- increments each rematch; targets shuffle
   created_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL,
   updated_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL
 );
@@ -306,5 +307,96 @@ BEGIN
             winner_ids = ARRAY[]::uuid[]
         WHERE id = p_room_id;
     END IF;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Rematch: atomically reset a finished room for a new game, shuffling
+-- the rotation so targets change. Seats are randomly reassigned to form
+-- a new cycle; for 3+ players the shuffle is retried until EVERY player
+-- has a different target than the previous game (always possible for
+-- N>=3). For 2 players targets necessarily stay each other.
+-- Race-safe: the room row is locked, and only a game_over room can be
+-- rematched -- a second simultaneous call sees choosing_secret and
+-- returns false without shuffling again (idempotent).
+CREATE OR REPLACE FUNCTION rematch_room(
+    p_room_id uuid,
+    p_player_id uuid
+) RETURNS boolean AS $$
+DECLARE
+    v_room record;
+    v_old uuid[];
+    v_new uuid[];
+    v_n int;
+    v_attempt int;
+    v_ok boolean;
+    i int;
+    j int;
+BEGIN
+    SELECT * INTO v_room FROM public.rooms WHERE id = p_room_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Room not found';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM public.players
+        WHERE id = p_player_id AND room_id = p_room_id
+    ) THEN
+        RAISE EXCEPTION 'Player not in room';
+    END IF;
+    IF v_room.status != 'game_over' THEN
+        -- Already rematched (or game still running): safe no-op.
+        RETURN false;
+    END IF;
+
+    SELECT array_agg(id ORDER BY seat NULLS LAST, joined_at, id)
+    INTO v_old
+    FROM public.players
+    WHERE room_id = p_room_id;
+    v_n := coalesce(array_length(v_old, 1), 0);
+
+    -- Clear the finished game
+    DELETE FROM public.guesses WHERE room_id = p_room_id;
+    DELETE FROM public.player_secrets WHERE room_id = p_room_id;
+    UPDATE public.players SET is_ready = false WHERE room_id = p_room_id;
+
+    IF v_n >= 3 THEN
+        -- Shuffle seats until nobody keeps their previous target.
+        v_ok := false;
+        FOR v_attempt IN 1..200 LOOP
+            SELECT array_agg(id ORDER BY random())
+            INTO v_new
+            FROM public.players
+            WHERE room_id = p_room_id;
+            v_ok := true;
+            FOR j IN 1..v_n LOOP
+                i := array_position(v_old, v_new[j]);
+                IF v_new[(j % v_n) + 1] = v_old[(i % v_n) + 1] THEN
+                    v_ok := false;
+                    EXIT;
+                END IF;
+            END LOOP;
+            EXIT WHEN v_ok;
+        END LOOP;
+        IF NOT v_ok THEN
+            -- Extremely unlikely fallback: reverse the cycle, which
+            -- gives everyone a different target for N>=3.
+            SELECT array_agg(id ORDER BY ord DESC) INTO v_new
+            FROM unnest(v_old) WITH ORDINALITY AS t(id, ord);
+        END IF;
+
+        -- Two-phase seat update to respect the unique (room_id, seat) index
+        UPDATE public.players SET seat = seat + 1000 WHERE room_id = p_room_id;
+        FOR j IN 1..v_n LOOP
+            UPDATE public.players SET seat = j - 1 WHERE id = v_new[j];
+        END LOOP;
+    END IF;
+
+    UPDATE public.rooms
+    SET status = 'choosing_secret',
+        winner_id = NULL,
+        winner_ids = ARRAY[]::uuid[],
+        current_turn_id = NULL,
+        rematch_count = rematch_count + 1
+    WHERE id = p_room_id;
+    RETURN true;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;

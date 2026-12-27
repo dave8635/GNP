@@ -8,7 +8,7 @@ import { DigitInputGroup } from '@/components/game/DigitInputGroup';
 import { PlayerCard } from '@/components/game/PlayerCard';
 import { GuessHistory, GuessRecord, HistoryAccent } from '@/components/game/GuessHistory';
 import { validateGuess, isValidSecret } from '@/lib/game/validation';
-import { targetSeat } from '@/lib/game/outcome';
+import { targetSeat, seatLabel, MAX_PLAYERS } from '@/lib/game/outcome';
 import {
   loadOnlineSession,
   saveOnlineSession,
@@ -46,7 +46,7 @@ export default function GameRoom() {
   const [roomId, setRoomId] = React.useState<string | null>(null);
   const [myPlayerId, setMyPlayerId] = React.useState<string | null>(null);
   const [roomStatus, setRoomStatus] = React.useState<string>('');
-  const [playerCount, setPlayerCount] = React.useState<2 | 3>(2);
+  const [playerCount, setPlayerCount] = React.useState(2);
   const [currentTurnId, setCurrentTurnId] = React.useState<string | null>(null);
   const [winnerId, setWinnerId] = React.useState<string | null>(null);
   const [winnerIds, setWinnerIds] = React.useState<string[]>([]);
@@ -69,7 +69,7 @@ export default function GameRoom() {
   const orderedPlayers = sortPlayers(players);
   const myIndex = orderedPlayers.findIndex(p => p.id === myPlayerId);
   const myPlayer = myIndex >= 0 ? orderedPlayers[myIndex] : undefined;
-  const isThreePlayer = playerCount === 3;
+  const isMultiPlayer = playerCount > 2;
   // Triangle: I guess the next player's secret; the previous player guesses mine.
   const targetPlayer =
     myIndex >= 0 && orderedPlayers.length === playerCount
@@ -131,7 +131,10 @@ export default function GameRoom() {
         return false;
       }
 
-      const count: 2 | 3 = room.player_count === 3 ? 3 : 2;
+      const count: number =
+        Number.isInteger(room.player_count) && room.player_count >= 2
+          ? Math.min(room.player_count, MAX_PLAYERS)
+          : 2;
       setRoomId(room.id);
       setRoomStatus(room.status);
       setPlayerCount(count);
@@ -223,8 +226,8 @@ export default function GameRoom() {
           setWinnerIds(
             newRoom.winner_ids ?? (newRoom.winner_id ? [newRoom.winner_id] : [])
           );
-          if (newRoom.player_count === 3 || newRoom.player_count === 2) {
-            setPlayerCount(newRoom.player_count);
+          if (Number.isInteger(newRoom.player_count) && newRoom.player_count >= 2) {
+            setPlayerCount(Math.min(newRoom.player_count, MAX_PLAYERS));
           }
 
           if (newRoom.status === 'game_over') {
@@ -396,10 +399,10 @@ export default function GameRoom() {
         {connectionBanner}
         <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="bg-slate-900 border border-slate-800 p-12 rounded-3xl shadow-2xl w-full max-w-lg">
           <h1 className="text-3xl font-black text-white mb-2">
-            {isThreePlayer ? '3-PLAYER TRIANGLE 🔺' : 'GAME CREATED'}
+            {isMultiPlayer ? `${playerCount}-PLAYER ROTATION 🔄` : 'GAME CREATED'}
           </h1>
           <p className="text-slate-400 mb-8">
-            Share this code with {isThreePlayer ? 'two friends' : 'your opponent'}.
+            Share this code with {isMultiPlayer ? `${playerCount - 1} friends` : 'your opponent'}.
           </p>
 
           <div className="text-6xl font-black tracking-widest text-emerald-400 mb-8 font-mono">
@@ -422,7 +425,7 @@ export default function GameRoom() {
                   className="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl px-4 py-2"
                 >
                   <span className="font-bold text-slate-200">
-                    {isThreePlayer ? `${'ABC'[i]} · ` : ''}
+                    {isMultiPlayer ? `${seatLabel(i)} · ` : ''}
                     {p.name}
                     {p.id === myPlayerId ? ' (you)' : ''}
                   </span>
@@ -460,12 +463,12 @@ export default function GameRoom() {
         <motion.div initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="text-center w-full max-w-lg">
           <h1 className="text-4xl font-black text-white mb-2">CHOOSE YOUR SECRET</h1>
           <p className="text-slate-400 mb-4 italic">
-            {isThreePlayer && targetPlayer && hunterPlayer
+            {isMultiPlayer && targetPlayer && hunterPlayer
               ? `You'll guess ${targetPlayer.name}'s secret. ${hunterPlayer.name} will guess yours.`
               : 'Keep it hidden. Your opponent is coming for it.'}
           </p>
 
-          {isThreePlayer && (
+          {isMultiPlayer && (
             <div className="flex justify-center gap-2 mb-8 flex-wrap">
               {orderedPlayers.map((p, i) => (
                 <span
@@ -477,7 +480,7 @@ export default function GameRoom() {
                       : 'border-slate-700 text-slate-400 bg-slate-900'
                   )}
                 >
-                  {'ABC'[i]} · {p.name}
+                  {seatLabel(i)} · {p.name}
                   {p.id === myPlayerId ? ' (you)' : ''} {p.is_ready ? '✓ locked' : '… choosing'}
                 </span>
               ))}
@@ -551,7 +554,7 @@ export default function GameRoom() {
     return 'waiting' as const;
   };
 
-  const displayPlayers = isThreePlayer
+  const displayPlayers = isMultiPlayer
     ? orderedPlayers
     : [...orderedPlayers].sort((a, b) =>
         a.id === myPlayerId ? -1 : b.id === myPlayerId ? 1 : 0
@@ -564,7 +567,7 @@ export default function GameRoom() {
         : undefined;
     return {
       title:
-        isThreePlayer && theirTarget
+        isMultiPlayer && theirTarget
           ? `${player.name} → ${theirTarget.name}`
           : player.name,
       guesses: guesses.filter(g => g.player_id === player.id),
@@ -580,7 +583,7 @@ export default function GameRoom() {
         <div className="flex items-center justify-between mb-3">
           <span className="text-xs font-bold text-slate-500 tracking-widest uppercase">
             Room {roomCode}
-            {isThreePlayer ? ' · Triangle 🔺' : ''}
+            {isMultiPlayer ? ` · ${playerCount}-player rotation 🔄` : ''}
           </span>
           <Link
             href="/"
@@ -592,7 +595,7 @@ export default function GameRoom() {
         <div
           className={cn(
             'grid gap-3 md:gap-8 items-stretch',
-            isThreePlayer ? 'grid-cols-3' : 'grid-cols-2 md:gap-12'
+            playerCount === 2 ? 'grid-cols-2 md:gap-12' : playerCount === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
           )}
         >
           {displayPlayers.map(player => {
@@ -608,9 +611,9 @@ export default function GameRoom() {
                 isOnline={true}
                 status={cardStatus(player)}
                 isTurn={currentTurnId === player.id && roomStatus === 'playing'}
-                compact={isThreePlayer}
+                compact={isMultiPlayer}
                 subtitle={
-                  isThreePlayer && theirTarget
+                  isMultiPlayer && theirTarget
                     ? `Guessing ${theirTarget.name} · ${guessCountOf(player.id)} guesses`
                     : undefined
                 }
@@ -623,7 +626,7 @@ export default function GameRoom() {
             {isMyTurn
               ? `Your turn — crack ${targetPlayer?.name ?? "your opponent"}'s code`
               : `${turnPlayer.name}'s turn${
-                  isThreePlayer
+                  isMultiPlayer
                     ? ` — guessing ${
                         orderedPlayers[
                           targetSeat(orderedPlayers.indexOf(turnPlayer), playerCount)
@@ -653,7 +656,7 @@ export default function GameRoom() {
                       {iCracked
                         ? 'YOU CRACKED IT! 🎉'
                         : `${(turnPlayer?.name ?? 'OPPONENT').toUpperCase()}'S TURN${
-                            isThreePlayer && turnPlayer
+                            isMultiPlayer && turnPlayer
                               ? ` — GUESSING ${(
                                   orderedPlayers[
                                     targetSeat(orderedPlayers.indexOf(turnPlayer), playerCount)
@@ -675,7 +678,7 @@ export default function GameRoom() {
                 {isFinalPhase && isMyTurn && !iCracked && (
                   <div className="w-full max-w-sm text-amber-300 text-sm font-bold bg-amber-950/40 border border-amber-500/50 rounded-lg p-3 mb-6">
                     FINAL GUESS — {crackers.map(p => p.name).join(' and ')} cracked
-                    {isThreePlayer ? ' their target' : ' your code'}. Crack{' '}
+                    {isMultiPlayer ? ' their target' : ' your code'}. Crack{' '}
                     {targetPlayer?.name ?? 'theirs'} now to draw!
                   </div>
                 )}
@@ -774,7 +777,7 @@ export default function GameRoom() {
                           {isWinner ? ' 🏆' : ''}
                           <span className="block text-xs font-medium text-slate-500">
                             {count} {count === 1 ? 'guess' : 'guesses'}
-                            {isThreePlayer && theirTarget
+                            {isMultiPlayer && theirTarget
                               ? ` · was guessing ${theirTarget.name}`
                               : ''}
                           </span>
@@ -782,11 +785,7 @@ export default function GameRoom() {
                         <span
                           className={cn(
                             'text-2xl font-mono font-bold',
-                            i === 0
-                              ? 'text-emerald-400'
-                              : i === 1
-                                ? 'text-blue-400'
-                                : 'text-amber-400'
+['text-emerald-400', 'text-blue-400', 'text-amber-400'][i % 3]
                           )}
                         >
                           {secrets.find(s => s.player_id === player.id)?.secret_number || '****'}
@@ -828,7 +827,7 @@ export default function GameRoom() {
                 guesses={guesses}
                 myPlayerName={myPlayer?.name || 'You'}
                 opponentName={opponent?.name || 'Opponent'}
-                columns={isThreePlayer ? historyColumns : undefined}
+                columns={isMultiPlayer ? historyColumns : undefined}
               />
             </div>
           </div>

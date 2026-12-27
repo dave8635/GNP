@@ -68,7 +68,7 @@ export default function Home() {
       const entry: ResumeEntry = {
         kind: 'online',
         title: `Resume online game ${online.roomCode}`,
-        detail: `${online.playerCount}-player${online.playerCount === 3 ? ' triangle 🔺' : ''} · playing as ${online.playerName}`,
+        detail: `${online.playerCount}-player${online.playerCount > 2 ? ' rotation 🔄' : ''} · playing as ${online.playerName}`,
         href: `/game/${online.roomCode}`,
       };
       setResumeEntries(prev => [entry, ...prev]);

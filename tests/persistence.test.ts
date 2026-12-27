@@ -72,4 +72,10 @@ describe('localStorage session persistence', () => {
     expect(() => saveSession('k', online, null)).not.toThrow();
     expect(loadSession('k', isOnlineSession, null)).toBeNull();
   });
+  it('accepts creator-chosen player counts up to 20, rejects beyond', () => {
+    expect(isOnlineSession({ ...online, playerCount: 6 })).toBe(true);
+    expect(isOnlineSession({ ...online, playerCount: 20 })).toBe(true);
+    expect(isOnlineSession({ ...online, playerCount: 21 })).toBe(false);
+    expect(isOnlineSession({ ...online, playerCount: 1 })).toBe(false);
+  });
 });

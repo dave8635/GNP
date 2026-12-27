@@ -176,4 +176,39 @@ describe('Three-player triangular outcome rule', () => {
     expect(draw.status).toBe('game_over');
     expect(draw.winnerIds).toEqual(['A', 'B']);
   });
+  it('five players: A cracks first, B-E all owed final guesses in rotation', () => {
+    const out = decideMultiGuessOutcome(
+      [p('A', 3, true), p('B', 2), p('C', 2), p('D', 2), p('E', 2)],
+      'A'
+    );
+    expect(out.status).toBe('final_guesses');
+    expect(out.finalGuessPlayerIds).toEqual(['B', 'C', 'D', 'E']);
+    expect(out.nextPlayerId).toBe('B');
+  });
+
+  it('five players: C cracks, only D and E still owed finals', () => {
+    const out = decideMultiGuessOutcome(
+      [p('A', 3), p('B', 3), p('C', 3, true), p('D', 2), p('E', 2)],
+      'C'
+    );
+    expect(out.finalGuessPlayerIds).toEqual(['D', 'E']);
+  });
+
+  it('five players: last seat cracks at equal counts, wins immediately', () => {
+    const out = decideMultiGuessOutcome(
+      [p('A', 4), p('B', 4), p('C', 4), p('D', 4), p('E', 4, true)],
+      'E'
+    );
+    expect(out.status).toBe('game_over');
+    expect(out.winnerIds).toEqual(['E']);
+  });
+
+  it('six players: two crackers at fewest guesses draw, others lose', () => {
+    const out = decideMultiGuessOutcome(
+      [p('A', 5, true), p('B', 5), p('C', 5, true), p('D', 5), p('E', 5), p('F', 5)],
+      'F'
+    );
+    expect(out.status).toBe('game_over');
+    expect(out.winnerIds).toEqual(['A', 'C']);
+  });
 });

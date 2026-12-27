@@ -3,7 +3,7 @@ CREATE TABLE public.rooms (
   id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
   room_code text UNIQUE NOT NULL,
   status text NOT NULL DEFAULT 'waiting_for_opponent', -- 'waiting_for_opponent', 'choosing_secret', 'playing', 'game_over'
-  player_count integer NOT NULL DEFAULT 2 CHECK (player_count IN (2, 3)), -- 2 = classic, 3 = triangular
+  player_count integer NOT NULL DEFAULT 2 CHECK (player_count BETWEEN 2 AND 20), -- creator-chosen; 2 = classic, 3+ = rotation
   current_turn_id uuid,
   winner_id uuid, -- single winner; NULL on a draw (see winner_ids)
   winner_ids uuid[] NOT NULL DEFAULT ARRAY[]::uuid[], -- all winners; >1 means draw
@@ -86,9 +86,9 @@ CREATE POLICY "Allow anon insert on player_secrets" ON public.player_secrets FOR
 CREATE POLICY "Allow anon delete on player_secrets" ON public.player_secrets FOR DELETE TO anon USING (true);
 
 -- Function to submit a guess securely (bypasses RLS).
--- Generalized for 2-player and 3-player triangular rooms: join order
+-- Generalized for any creator-chosen player count (2-20): join order
 -- (seat) defines rotation; each player guesses the next player's secret
--- (2P: the opponent; 3P: A->B, B->C, C->A). Equal-guesses rule mirrors
+-- and the last guesses the first (A->B, B->C, ..., last->A). Equal-guesses rule mirrors
 -- lib/game/outcome.ts decideMultiGuessOutcome: once someone cracks their
 -- target, players with fewer guesses get equalizing final guesses in
 -- rotation; at equal counts the cracker(s) with the fewest guesses win
@@ -243,8 +243,8 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
 -- Function to lock in a secret and start the game once every player in
--- the room (2 or 3) has locked one in. 2-player keeps the random first
--- turn; 3-player starts with seat A so the triangle rotation is A,B,C.
+-- the room has locked one in. 2-player keeps the random first turn;
+-- 3+ players start with seat A so rotation follows join order.
 CREATE OR REPLACE FUNCTION lock_in_secret(
     p_room_id uuid,
     p_player_id uuid,
@@ -285,7 +285,7 @@ BEGIN
 
     IF v_player_total = v_room.player_count
        AND v_ready_count = v_room.player_count THEN
-        IF v_room.player_count = 3 THEN
+        IF v_room.player_count > 2 THEN
             SELECT id INTO v_first_player_id
             FROM public.players
             WHERE room_id = p_room_id

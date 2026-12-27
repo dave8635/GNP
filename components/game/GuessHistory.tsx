@@ -55,7 +55,7 @@ export function GuessHistory({ guesses, myPlayerName, opponentName, columns }: G
   const dense = cols.length >= 3;
 
   const renderGuessList = (column: HistoryColumn) => (
-    <div key={column.title} className="flex-1 flex flex-col min-w-0 min-h-0">
+    <div key={column.title} className={cn('flex-1 flex flex-col min-h-0', cols.length > 3 ? 'min-w-[104px]' : 'min-w-0')}>
       <div
         className={cn(
           'shrink-0 font-bold text-slate-400 uppercase text-center sticky top-0 bg-slate-900 pb-3 pt-1 z-10 border-b border-slate-800 mb-4 break-words leading-tight',
@@ -145,7 +145,7 @@ export function GuessHistory({ guesses, myPlayerName, opponentName, columns }: G
   );
 
   return (
-    <div className={cn('flex h-full min-h-0 min-w-0 w-full overflow-hidden', dense ? 'gap-2' : 'gap-4')}>
+    <div className={cn('flex h-full min-h-0 min-w-0 w-full', dense ? 'gap-2' : 'gap-4', cols.length > 3 ? 'overflow-x-auto overflow-y-hidden touch-pan-x pb-2' : 'overflow-hidden')}>
       {cols.map((column, i) => (
         <React.Fragment key={column.title}>
           {i > 0 && <div className="w-px bg-slate-800 shrink-0" />}

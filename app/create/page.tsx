@@ -6,6 +6,8 @@ import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/Button';
 import { supabase } from '@/lib/supabase/client';
 import { saveOnlineSession } from '@/lib/game/persistence';
+import { MIN_PLAYERS, MAX_PLAYERS } from '@/lib/game/outcome';
+import { Minus, Plus } from 'lucide-react';
 import { cn } from '@/components/ui/Button';
 import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
@@ -13,7 +15,9 @@ import Link from 'next/link';
 export default function CreateGame() {
   const router = useRouter();
   const [name, setName] = React.useState('');
-  const [playerCount, setPlayerCount] = React.useState<2 | 3>(2);
+  const [playerCount, setPlayerCount] = React.useState(2);
+  const clampCount = (n: number) =>
+    Number.isNaN(n) ? MIN_PLAYERS : Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, Math.floor(n)));
   const [isLoading, setIsLoading] = React.useState(false);
   const [error, setError] = React.useState('');
 
@@ -102,37 +106,45 @@ export default function CreateGame() {
           </div>
 
           <div>
-            <label className="block text-sm font-bold text-slate-300 mb-2">PLAYERS</label>
-            <div className="grid grid-cols-2 gap-3">
+            <label className="block text-sm font-bold text-slate-300 mb-2">HOW MANY PLAYERS?</label>
+            <div className="flex items-stretch gap-3">
               <button
                 type="button"
-                onClick={() => setPlayerCount(2)}
-                className={cn(
-                  'rounded-xl border-2 px-4 py-3 text-left transition-colors',
-                  playerCount === 2
-                    ? 'border-emerald-500 bg-emerald-500/10'
-                    : 'border-slate-800 bg-slate-950 hover:border-slate-600'
-                )}
+                aria-label="One fewer player"
+                onClick={() => setPlayerCount(c => clampCount(c - 1))}
+                disabled={playerCount <= MIN_PLAYERS}
+                className="rounded-xl border-2 border-slate-800 bg-slate-950 px-4 text-white hover:border-slate-600 disabled:opacity-40"
               >
-                <span className="block font-black text-white">2 PLAYERS</span>
-                <span className="block text-xs text-slate-400 mt-1">Classic head-to-head.</span>
+                <Minus className="w-5 h-5" />
               </button>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={MIN_PLAYERS}
+                max={MAX_PLAYERS}
+                value={playerCount}
+                onChange={(e) => setPlayerCount(clampCount(parseInt(e.target.value, 10)))}
+                className="w-full min-w-0 bg-slate-950 border-2 border-emerald-500/60 rounded-xl px-4 py-3 text-center text-2xl font-black text-white focus:outline-none focus:border-emerald-500"
+                aria-label="Number of players"
+              />
               <button
                 type="button"
-                onClick={() => setPlayerCount(3)}
-                className={cn(
-                  'rounded-xl border-2 px-4 py-3 text-left transition-colors',
-                  playerCount === 3
-                    ? 'border-amber-500 bg-amber-500/10'
-                    : 'border-slate-800 bg-slate-950 hover:border-slate-600'
-                )}
+                aria-label="One more player"
+                onClick={() => setPlayerCount(c => clampCount(c + 1))}
+                disabled={playerCount >= MAX_PLAYERS}
+                className="rounded-xl border-2 border-slate-800 bg-slate-950 px-4 text-white hover:border-slate-600 disabled:opacity-40"
               >
-                <span className="block font-black text-white">3 PLAYERS 🔺</span>
-                <span className="block text-xs text-slate-400 mt-1">
-                  Triangle: A guesses B, B guesses C, C guesses A.
-                </span>
+                <Plus className="w-5 h-5" />
               </button>
             </div>
+            <p className="text-xs text-slate-400 mt-2">
+              {playerCount === 2
+                ? 'Classic head-to-head.'
+                : playerCount === 3
+                  ? 'Triangle: A guesses B, B guesses C, C guesses A.'
+                  : `Rotation: each player guesses the next player's secret, last guesses first.`}{' '}
+              You decide — {MIN_PLAYERS} to {MAX_PLAYERS} players.
+            </p>
           </div>
 
           {error && (

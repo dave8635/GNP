@@ -52,7 +52,10 @@ export default function JoinGame() {
         throw new Error('This game has already started or finished.');
       }
 
-      const playerCount: 2 | 3 = roomData.player_count === 3 ? 3 : 2;
+      const playerCount: number =
+        Number.isInteger(roomData.player_count) && roomData.player_count >= 2
+          ? Math.min(roomData.player_count, 20)
+          : 2;
 
       // Join with the next free seat. Retry once if someone grabbed the
       // same seat at the same moment (unique index on room+seat).
@@ -66,7 +69,7 @@ export default function JoinGame() {
         if (countError) throw countError;
         const joined = count ?? 0;
         if (joined >= playerCount) {
-          throw new Error('Room is full.');
+          throw new Error(`Room is full (${playerCount}/${playerCount} players joined).`);
         }
 
         const { data, error: playerError } = await supabase

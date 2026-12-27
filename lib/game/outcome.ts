@@ -11,7 +11,7 @@
  * had their equal chance and missed.
  *
  * The multiplayer Supabase RPC `submit_guess` mirrors this exact logic,
- * generalized to three players for the triangular mode (see
+ * generalized to any number of players in rotation (see
  * decideMultiGuessOutcome below).
  */
 export type GuessOutcome =
@@ -47,14 +47,24 @@ export function decideGuessOutcome({
   return 'continue';
 }
 
-// --- Three-player triangular mode -----------------------------------------
+// --- Multiplayer rotation mode -------------------------------------------
 //
-// Join order defines seats A, B, C. A guesses B's secret, B guesses C's,
-// C guesses A's, in sequential rotation. The equal-guesses rule
+// Join order defines seats A, B, C, D... Each player guesses the next
+// player's secret and the last guesses the first, in sequential rotation.
+// The creator chooses how many players (2-20); there is no preset cap. The equal-guesses rule
 // generalizes: once someone cracks their target, every player who has
 // taken fewer guesses than the cracker gets an equalizing final guess in
 // rotation. When guess counts are equal, the cracker(s) with the fewest
 // guesses win; more than one cracker at that count is a draw.
+
+export const MIN_PLAYERS = 2;
+/** Generous sanity cap chosen by the creator-facing UI/DB, not a preset mode limit. */
+export const MAX_PLAYERS = 20;
+
+/** Seat label A, B, C... for join-order seats. */
+export function seatLabel(seat: number): string {
+  return String.fromCharCode(65 + seat);
+}
 
 /** Seat index of the player whose secret `seat` is guessing. */
 export function targetSeat(seat: number, playerCount: number): number {

@@ -116,7 +116,7 @@ export interface OnlineSession {
   roomCode: string;
   playerId: string;
   playerName: string;
-  playerCount: 2 | 3;
+  playerCount: number;
 }
 
 export function isOnlineSession(data: unknown): data is OnlineSession {
@@ -127,7 +127,10 @@ export function isOnlineSession(data: unknown): data is OnlineSession {
     typeof data.playerId === 'string' &&
     data.playerId.length > 0 &&
     typeof data.playerName === 'string' &&
-    (data.playerCount === 2 || data.playerCount === 3)
+    typeof data.playerCount === 'number' &&
+    Number.isInteger(data.playerCount) &&
+    data.playerCount >= 2 &&
+    data.playerCount <= 20
   );
 }
 

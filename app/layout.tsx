@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "GNP — Guess Number Position",
-  description: "Think fast. Guess smarter. A real-time number-guessing game for 2–20 players: pick a secret 4-digit number, read the Number and Position clues, and crack your target before they crack you. Rotation mode, shuffled rematches, resume after reload, head-to-head history, Pass & Play, and Play vs AI.",
+  title: "GNP & Bingo — Games by Dawit.K",
+  description: "Two games in one app. GNP (Guess Number Position): a real-time number-guessing game for 2–20 players with rotation mode, shuffled rematches, resume after reload, head-to-head history, Pass & Play, and Play vs AI. Bingo: 75-ball, 5×5 cards with a free center — play online with friends by room code, solo vs computer, or 2–4 cards on one device.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

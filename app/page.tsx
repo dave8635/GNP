@@ -14,11 +14,18 @@ import {
   isRecord,
   OnlineSession,
 } from '@/lib/game/persistence';
-import { Play, Trash2 } from 'lucide-react';
+import { Play, Trash2, Gamepad2 } from 'lucide-react';
 import { HeadToHeadSection } from '@/components/game/HeadToHead';
+import {
+  BINGO_KEYS,
+  loadBingoOnlineSession,
+  clearBingoOnlineSession,
+  isBingoSoloSnapshot,
+  isBingoLocalSnapshot,
+} from '@/lib/bingo/session';
 
 interface ResumeEntry {
-  kind: 'online' | 'vsAi' | 'passPlay';
+  kind: 'online' | 'vsAi' | 'passPlay' | 'bingoOnline' | 'bingoSolo' | 'bingoLocal';
   title: string;
   detail: string;
   href: string;
@@ -60,7 +67,52 @@ export default function Home() {
       });
     }
 
+    // Bingo solo/local sessions (this browser only, same rule as GNP).
+    const bingoSolo = loadSession(BINGO_KEYS.solo, isBingoSoloSnapshot);
+    if (bingoSolo && bingoSolo.status === 'playing') {
+      entries.push({
+        kind: 'bingoSolo',
+        title: 'Resume Solo Bingo',
+        detail: `vs ${bingoSolo.computerCards.length} computer cards · ${bingoSolo.called.length} balls called`,
+        href: '/bingo/solo',
+      });
+    }
+    const bingoLocal = loadSession(BINGO_KEYS.local, isBingoLocalSnapshot);
+    if (bingoLocal && bingoLocal.status === 'playing') {
+      entries.push({
+        kind: 'bingoLocal',
+        title: 'Resume Local Bingo',
+        detail: `${bingoLocal.names.join(', ')} · ${bingoLocal.called.length} balls called`,
+        href: '/bingo/local',
+      });
+    }
+
     setResumeEntries(entries);
+
+    // Bingo online session.
+    const bingoOnline = loadBingoOnlineSession();
+    if (bingoOnline) {
+      const entry: ResumeEntry = {
+        kind: 'bingoOnline',
+        title: `Resume Bingo room ${bingoOnline.roomCode}`,
+        detail: `playing as ${bingoOnline.playerName}`,
+        href: `/bingo/room/${bingoOnline.roomCode}`,
+      };
+      setResumeEntries(prev => [entry, ...prev]);
+      supabase
+        .from('bingo_rooms')
+        .select('status')
+        .eq('room_code', bingoOnline.roomCode)
+        .single()
+        .then(({ data, error }) => {
+          if ((error as { code?: string } | null)?.code === 'PGRST116' || data?.status === 'finished') {
+            if ((error as { code?: string } | null)?.code === 'PGRST116') {
+              clearBingoOnlineSession();
+            }
+            setResumeEntries(prev => prev.filter(e => e.kind !== 'bingoOnline'));
+          }
+        });
+    }
 
     // Online session: verify the room still exists and isn't finished.
     // A network failure keeps the card — resume can retry in the room.
@@ -90,6 +142,9 @@ export default function Home() {
 
   const discardResume = (kind: ResumeEntry['kind']) => {
     if (kind === 'online') clearOnlineSession();
+    else if (kind === 'bingoOnline') clearBingoOnlineSession();
+    else if (kind === 'bingoSolo') clearSession(BINGO_KEYS.solo);
+    else if (kind === 'bingoLocal') clearSession(BINGO_KEYS.local);
     else clearSession(SESSION_KEYS[kind]);
     setResumeEntries(prev => prev.filter(e => e.kind !== kind));
   };
@@ -167,8 +222,61 @@ export default function Home() {
           </motion.div>
         )}
 
-        {/* Action Buttons */}
-        <motion.div 
+        {/* Games lobby: GNP + Bingo in one app */}
+        <motion.section
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, delay: 0.2 }}
+          className="w-full max-w-3xl mb-14"
+          aria-label="Choose your game"
+        >
+          <h2 className="flex items-center justify-center gap-2 text-sm font-black tracking-[0.3em] text-slate-400 mb-5">
+            <Gamepad2 className="w-5 h-5 text-emerald-400" /> CHOOSE YOUR GAME
+          </h2>
+          <div className="grid sm:grid-cols-2 gap-5">
+            <a
+              href="#gnp-play"
+              className="block bg-slate-900/70 border-2 border-emerald-500/40 hover:border-emerald-400 rounded-3xl p-6 text-left transition-colors"
+            >
+              <p className="text-3xl font-black text-emerald-400 mb-1">GNP</p>
+              <p className="font-bold text-white mb-2">Guess Number Position</p>
+              <p className="text-sm text-slate-400">
+                Crack secret numbers with Number &amp; Position clues. 2–20 players online,
+                vs AI, or Pass &amp; Play.
+              </p>
+              <p className="mt-4 font-black text-emerald-300">PLAY GNP ↓</p>
+            </a>
+            <Link
+              href="/bingo"
+              className="block bg-slate-900/70 border-2 border-rose-500/40 hover:border-rose-400 rounded-3xl p-6 text-left transition-colors"
+            >
+              <div className="flex gap-1.5 mb-2" aria-hidden="true">
+                {['B', 'I', 'N', 'G', 'O'].map((letter, i) => (
+                  <span
+                    key={letter}
+                    className={`w-9 h-9 rounded-full flex items-center justify-center font-black text-white bg-gradient-to-br border border-white/20 ${
+                      ['from-sky-400 to-sky-700', 'from-rose-400 to-rose-700', 'from-emerald-400 to-emerald-700', 'from-amber-300 to-amber-600', 'from-violet-400 to-violet-700'][i]
+                    }`}
+                  >
+                    {letter}
+                  </span>
+                ))}
+              </div>
+              <p className="font-bold text-white mb-2">Bingo — new!</p>
+              <p className="text-sm text-slate-400">
+                75 balls, your own 5×5 card. Play online with friends, solo vs computer, or
+                2–4 cards on one device.
+              </p>
+              <p className="mt-4 font-black text-rose-300">PLAY BINGO →</p>
+            </Link>
+          </div>
+        </motion.section>
+
+        {/* GNP action buttons */}
+        <h2 id="gnp-play" className="text-sm font-black tracking-[0.3em] text-slate-400 mb-6 scroll-mt-8">
+          GNP — GUESS NUMBER POSITION
+        </h2>
+        <motion.div
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.5, delay: 0.3 }}

@@ -56,6 +56,8 @@ DROP POLICY IF EXISTS "Allow anon read access on bingo_players" ON public.bingo_
 CREATE POLICY "Allow anon read access on bingo_players"
   ON public.bingo_players FOR SELECT TO anon USING (true);
 
+REVOKE ALL ON public.bingo_rooms FROM anon, authenticated;
+REVOKE ALL ON public.bingo_players FROM anon, authenticated;
 GRANT SELECT ON public.bingo_rooms TO anon, authenticated;
 GRANT SELECT ON public.bingo_players TO anon, authenticated;
 

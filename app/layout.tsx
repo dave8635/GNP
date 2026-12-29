@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "GNP — Guess Number Position",
-  description: "Think fast. Guess smarter. A two-player number-guessing game: pick a secret 4-digit number, read the Number and Position clues, and crack your opponent before they crack you.",
+  description: "Think fast. Guess smarter. A real-time number-guessing game for 2–20 players: pick a secret 4-digit number, read the Number and Position clues, and crack your target before they crack you. Rotation mode, shuffled rematches, resume after reload, head-to-head history, Pass & Play, and Play vs AI.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

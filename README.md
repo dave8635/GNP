@@ -2,18 +2,22 @@
 
 **Think fast. Guess smarter.**
 
-GNP (Guess Number Position) is a two-player number-guessing game built with Next.js, TypeScript, and Supabase. Each player picks a secret 4-digit number with no repeated digits, then players take turns guessing each other's number. Every guess returns two clues:
+Play it live at [gnpapp.vercel.app](https://gnpapp.vercel.app).
+
+GNP (Guess Number Position) is a real-time number-guessing game for 2–20 players, built with Next.js, TypeScript, and Supabase. Each player picks a secret 4-digit number with no repeated digits. In rotation mode each player guesses the next player's number (the last player guesses the first), taking turns until someone cracks their target. Every guess returns two clues:
 
 - **Number** — how many guessed digits appear in the secret number.
 - **Position** — how many of those digits are also in the correct place.
 
-The first player to crack all four positions wins.
+The first player to crack all four positions wins, with an equal-guesses finish: anyone with fewer guesses gets a final chance to crack their target too, so equal cracks draw.
 
 ## Features
 
-- **Create a game** and share the room code with a friend.
-- **Join a game** with a room code.
+- **Create a game for 2–20 players** and share the room code. In rotation mode each player guesses the next player's number, and rematch targets shuffle each time so everyone guesses someone new.
+- **Join a game** with a room code, **resume after reload**, or **rejoin an active match** with the room code and the exact name you joined with.
+- **Pass & Play** — two players, one phone, with pass-the-phone privacy screens.
 - **Play vs AI**, with easy and hard difficulty modes. Hard mode filters every possible 4-digit combination against the clues it has received.
+- **Head-to-head history** — wins, losses, and draws against each opponent, kept in your browser only.
 - **Real-time multiplayer** powered by Supabase, including rooms, players, secrets, guesses, turns, and rematches.
 - Animated interface built with Framer Motion and Lucide icons.
 - Scoring logic covered by Vitest tests.
@@ -70,7 +74,7 @@ npx vitest run  # Run the scoring tests
 ## Project structure
 
 ```text
-app/          Routes: home, create, join, game room, and vs-ai
+app/          Routes: home, create, join, game room, vs-ai, and pass-and-play
 components/   Game and UI components
 lib/game/     Scoring, validation, and AI logic
 lib/supabase/ Supabase client
